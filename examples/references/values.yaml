@@ -1,0 +1,61 @@
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    ports:
+      http:
+        containerPort: 8080
+
+    env:
+      SHARED_FLAG:
+        config:
+          ref: platform-settings
+          key: FLAG
+      EXTERNAL_TOKEN:
+        secret:
+          name: pre-existing-creds
+          key: token
+
+    mounts:
+      shared-config:
+        path: /etc/shared
+        config:
+          ref: shared-config
+      data:
+        path: /data
+        pvc:
+          ref: shared-data
+
+    ingress:
+      public:
+        className: nginx
+        hosts:
+          - host: app.example.com
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    ref: shared-gateway
+                  port: http
+
+configMaps:
+  shared-config:
+    data:
+      FLAG: "on"
+  platform-settings:
+    data:
+      FLAG: "true"
+
+persistentVolumeClaims:
+  shared-data:
+    size: 5Gi
+
+services:
+  shared-gateway:
+    selector:
+      app.kubernetes.io/name: api
+      app.kubernetes.io/instance: demo
+    ports:
+      http:
+        port: 80
+        targetPort: http

@@ -1,0 +1,8 @@
+apps:
+  api:
+    image: example/api:1.0
+    env:
+      PASSWORD:
+        secret:
+          ref: missing-secret
+          key: password

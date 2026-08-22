@@ -1,0 +1,13 @@
+apps:
+  api:
+    image: example/api:1.0
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+
+services:
+  api:
+    ports:
+      http:
+        port: 80

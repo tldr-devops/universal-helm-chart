@@ -38,8 +38,12 @@
 ---
 {{ include "uchart.pvcDoc" (dict "root" $ "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" $pn)) "logicalName" $pn "pvc" $pcfg) }}
 {{- end }}
+{{- $appPvcKeys := keys (get $c "persistentVolumeClaims" | default dict) }}
 {{- $implicits := include "uchart.collectImplicitPvcs" (dict "root" $ "appKey" $k "cfg" $c) | fromYaml }}
 {{- range $pn, $pcfg := $implicits }}
+{{- if has $pn $appPvcKeys }}
+{{- include "uchart.fail" (dict "msg" (printf "apps.%s: mounts.%s shorthand would create a second claim named %q which already exists under apps.%s.persistentVolumeClaims - reference it via pvc.ref instead" $k $pn $pn $k)) }}
+{{- end }}
 ---
 {{ include "uchart.pvcDoc" (dict "root" $ "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" $pn)) "logicalName" $pn "pvc" $pcfg) }}
 {{- end }}

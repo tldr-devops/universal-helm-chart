@@ -1,7 +1,6 @@
-{{/*
-Global validation pass: runs for every app before any rendering so that
-invalid types/keys fail loudly even when they would match no workload file.
-*/}}
+{{/* Validation entrypoint: runs for every app before any rendering so that
+invalid types/keys/refs and name conflicts fail loudly and deterministically. */}}
+{{- include "uchart.checkNameCollisions" . -}}
 {{- range $k, $cfg := .Values.apps -}}
 {{- $kind := default "Deployment" (get ($cfg | default dict) "type") -}}
 {{- include "uchart.validateApp" (dict "root" $ "appKey" $k "cfg" $cfg "kind" $kind) -}}

@@ -1,0 +1,41 @@
+expect:
+  - kind: ConfigMap
+    name: demo-shared-config
+  - kind: ConfigMap
+    name: demo-platform-settings
+  - kind: PersistentVolumeClaim
+    name: demo-shared-data
+    fields:
+      spec.resources.requests.storage: 5Gi
+  - kind: Service
+    name: demo-shared-gateway
+    fields:
+      spec.ports.0.targetPort: http
+      spec.selector.app.kubernetes.io/name: api
+
+  - kind: Deployment
+    name: demo-api
+    fields:
+      # env config ref resolved to the root shared ConfigMap name
+      spec.template.spec.containers.0.env.0.name: EXTERNAL_TOKEN
+      spec.template.spec.containers.0.env.1.name: SHARED_FLAG
+      spec.template.spec.containers.0.env.1.valueFrom.configMapKeyRef.name: demo-platform-settings
+      spec.template.spec.containers.0.env.1.valueFrom.configMapKeyRef.key: FLAG
+      # literal external secret reference passes through untouched
+      # mount ref resolved to root PVC and root ConfigMap
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-shared-data
+      spec.template.spec.volumes.1.configMap.name: demo-shared-config
+      spec.template.spec.containers.0.volumeMounts.1.readOnly: false
+
+  - kind: Ingress
+    name: demo-api-public
+    fields:
+      spec.rules.0.http.paths.0.backend.service.name: demo-shared-gateway
+      spec.rules.0.http.paths.0.backend.service.port.name: http
+
+count:
+  Deployment: 1
+  Service: 1
+  ConfigMap: 2
+  PersistentVolumeClaim: 1
+security: true

@@ -24,6 +24,96 @@ Validate an app key as DNS label segment.
 {{- end -}}
 
 {{/*
+Register a generated resource name in the collision registry and fail on
+duplicates within the same kind (plan §59: conflicting definitions).
+Usage: include "uchart.registerName" (dict "reg" $reg "kind" $kind
+       "name" $fullName "where" $sourceDescription)
+*/}}
+{{- define "uchart.registerName" -}}
+{{- $ctx := . -}}
+{{- $key := printf "%s/%s" $ctx.kind $ctx.name -}}
+{{- if hasKey $ctx.reg $key -}}
+{{- include "uchart.fail" (dict "msg" (printf "name conflict: %s %q would be generated twice (%s and %s)" $ctx.kind $ctx.name (get $ctx.reg $key) $ctx.where)) -}}
+{{- end -}}
+{{- $_ := set $ctx.reg $key $ctx.where -}}
+{{- end -}}
+
+{{/*
+Build the full name registry across every generator, catching conflicts such
+as a root shared service colliding with an app's automatic service.
+Usage: include "uchart.checkNameCollisions" .
+*/}}
+{{- define "uchart.checkNameCollisions" -}}
+{{- $root := . -}}
+{{- $reg := dict -}}
+{{- range $k, $cfg := $root.Values.apps }}
+{{- $c := default dict $cfg }}
+{{- $fullname := include "uchart.resourceName" (dict "root" $root "app" $k) }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" (default "Deployment" (get $c "type")) "name" $fullname "where" (printf "apps.%s" $k)) }}
+{{- /* automatic service */ -}}
+{{- $hasAuto := false }}
+{{- range $pn, $pd := (get $c "ports" | default dict) }}
+{{- if and (kindIs "map" $pd) (hasKey $pd "servicePort") }}{{- $hasAuto = true }}{{- end }}
+{{- end }}
+{{- if $hasAuto }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "Service" "name" $fullname "where" (printf "apps.%s automatic service" $k)) }}
+{{- end }}
+{{- range $sn, $sc := (get $c "services" | default dict) }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "Service" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" $sn)) "where" (printf "apps.%s.services.%s" $k $sn)) }}
+{{- end }}
+{{- if and (eq (get $c "type") "StatefulSet") (not (hasKey $c "serviceName")) (not (hasKey (get $c "services" | default dict) "headless")) }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "Service" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" "headless")) "where" (printf "apps.%s generated headless service" $k)) }}
+{{- end }}
+{{- range $cn, $cc := (get $c "configs" | default dict) }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "ConfigMap" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" $cn)) "where" (printf "apps.%s.configs.%s" $k $cn)) }}
+{{- end }}
+{{- range $pn, $pc := (get $c "persistentVolumeClaims" | default dict) }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "PersistentVolumeClaim" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" $pn)) "where" (printf "apps.%s.persistentVolumeClaims.%s" $k $pn)) }}
+{{- end }}
+{{- /* implicit mount PVCs */ -}}
+{{- range $mn, $m := (get $c "mounts" | default dict) }}
+{{- if and (hasKey ($m | default dict) "pvc") (hasKey (get $m "pvc") "size") (not (hasKey (get $m "pvc") "ref")) (not (hasKey (get $m "pvc") "name")) }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "PersistentVolumeClaim" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" $mn)) "where" (printf "apps.%s.mounts.%s implicit pvc" $k $mn)) }}
+{{- end }}
+{{- end }}
+{{- if hasKey $c "serviceAccount" }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "ServiceAccount" "name" $fullname "where" (printf "apps.%s.serviceAccount" $k)) }}
+{{- end }}
+{{- range $in, $ic := (get $c "ingress" | default dict) }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "Ingress" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" $in)) "where" (printf "apps.%s.ingress.%s" $k $in)) }}
+{{- end }}
+{{- if hasKey $c "disruptionBudget" }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "PodDisruptionBudget" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" "pdb")) "where" (printf "apps.%s.disruptionBudget" $k)) }}
+{{- end }}
+{{- if hasKey $c "networkPolicy" }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "NetworkPolicy" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" "policy")) "where" (printf "apps.%s.networkPolicy" $k)) }}
+{{- end }}
+{{- range $pn, $pc := (get $c "networkPolicies" | default dict) }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "NetworkPolicy" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" $pn)) "where" (printf "apps.%s.networkPolicies.%s" $k $pn)) }}
+{{- end }}
+{{- end }}
+
+{{- range $rn, $rc := $root.Values.services }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "Service" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "services.%s" $rn)) }}
+{{- end }}
+{{- range $rn, $rc := $root.Values.configMaps }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "ConfigMap" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "configMaps.%s" $rn)) }}
+{{- end }}
+{{- range $rn, $rc := $root.Values.persistentVolumeClaims }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "PersistentVolumeClaim" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "persistentVolumeClaims.%s" $rn)) }}
+{{- end }}
+{{- range $rn, $rc := $root.Values.serviceAccounts }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "ServiceAccount" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "serviceAccounts.%s" $rn)) }}
+{{- end }}
+{{- range $rn, $rc := $root.Values.ingresses }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "Ingress" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "ingresses.%s" $rn)) }}
+{{- end }}
+{{- range $rn, $rc := $root.Values.networkPolicies }}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" "NetworkPolicy" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "networkPolicies.%s" $rn)) }}
+{{- end }}
+{{- end -}}
+
+{{/*
 Full per-app validation. Usage:
 include "uchart.validateApp" (dict "root" $ "appKey" $k "cfg" $cfg "kind" $type)
 */}}
