@@ -1,0 +1,48 @@
+expect:
+  - kind: HorizontalPodAutoscaler
+    name: demo-api-hpa
+    fields:
+      spec.scaleTargetRef.kind: Deployment
+      spec.scaleTargetRef.name: demo-api
+      spec.minReplicas: 3
+      spec.maxReplicas: 20
+      spec.metrics.0.type: Resource
+      spec.metrics.0.resource.target.averageUtilization: 70
+      spec.behavior.scaleDown.stabilizationWindowSeconds: 300
+
+  - kind: ScaledObject
+    name: demo-worker-keda
+    fields:
+      spec.scaleTargetRef.name: demo-worker
+      spec.minReplicaCount: 1
+      spec.maxReplicaCount: 50
+      spec.pollingInterval: 30
+      spec.cooldownPeriod: 300
+      spec.triggers.0.type: rabbitmq
+
+  - kind: ServiceMonitor
+    name: demo-api-metrics
+    fields:
+      spec.selector.matchLabels.app.kubernetes.io/name: api
+      spec.endpoints.0.port: metrics
+      spec.endpoints.0.path: /metrics
+      spec.endpoints.0.interval: 30s
+
+  - kind: PodMonitor
+    name: demo-worker-scrape
+    fields:
+      spec.selector.matchLabels.app.kubernetes.io/name: worker
+      spec.podMetricsEndpoints.0.path: /stats
+
+  - kind: PrometheusRule
+    name: demo-worker-alerts
+    fields:
+      spec.groups.0.name: worker.rules
+      spec.groups.0.rules.0.alert: WorkerBacklog
+
+count:
+  HorizontalPodAutoscaler: 1
+  ScaledObject: 1
+  ServiceMonitor: 1
+  PodMonitor: 1
+  PrometheusRule: 1

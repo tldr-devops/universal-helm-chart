@@ -1,0 +1,67 @@
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+      metrics:
+        containerPort: 9090
+        servicePort: 9090
+
+    # HPA on CPU+memory with scale-down behavior
+    autoscaling:
+      type: HPA
+      minReplicas: 3
+      maxReplicas: 20
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+
+    # shorthand ServiceMonitor via the metrics service port
+    monitoring:
+      metrics:
+        port: metrics
+        path: /metrics
+        interval: 30s
+
+  worker:
+    image: ghcr.io/example/worker:2.1
+
+    # KEDA-driven queue worker
+    autoscaling:
+      type: KEDA
+      minReplicas: 1
+      maxReplicas: 50
+      pollingInterval: 30
+      cooldownPeriod: 300
+      triggers:
+        - type: rabbitmq
+          metadata:
+            queue: jobs
+            mode: QueueLength
+            value: "100"
+
+    monitoring:
+      podMonitors:
+        scrape:
+          podMetricsEndpoints:
+            - port: metrics
+              path: /stats
+      prometheusRules:
+        alerts:
+          groups:
+            - name: worker.rules
+              rules:
+                - alert: WorkerBacklog
+                  expr: queue_length > 1000
+                  for: 10m
+                  labels:
+                    severity: warning

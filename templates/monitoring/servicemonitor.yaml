@@ -1,0 +1,79 @@
+{{/* ServiceMonitors (plan §35): shorthand monitoring.metrics.port and
+advanced serviceMonitors maps, per-app and root shared. */}}
+
+{{/*
+Build a ServiceMonitor document body.
+Usage: include "uchart.serviceMonitorDoc" (dict "root" $ "name" $fullName
+       "logicalName" $key "appKey" $ownerOrEmpty "cfg" $smcfg)
+*/}}
+{{- define "uchart.serviceMonitorDoc" -}}
+{{- $ctx := . -}}
+{{- $c := default dict $ctx.cfg -}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $ctx.name }}
+  namespace: {{ include "uchart.namespace" $ctx.root }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ctx.root "name" $ctx.logicalName "component" $ctx.appKey) | nindent 4 }}
+spec:
+  selector:
+{{- $sel := get $c "selector" }}
+{{- if $sel }}
+    {{- toYaml $sel | nindent 4 }}
+{{- else if ne ($ctx.appKey | toString) "" }}
+    matchLabels:
+      {{- include "uchart.selectorLabels" (dict "root" $ctx.root "name" $ctx.appKey) | nindent 6 }}
+{{- else }}
+    {}
+{{- end }}
+  {{- with (get $c "namespaceSelector") }}
+  namespaceSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  endpoints:
+    {{- toYaml (default list (get $c "endpoints")) | nindent 4 }}
+{{- end -}}
+
+{{/* --- per-app: metrics shorthand + advanced serviceMonitors --- */}}
+{{- range $k, $cfg := .Values.apps }}
+{{- $mon := get ($cfg | default dict) "monitoring" | default dict }}
+
+{{- /* shorthand: monitoring.metrics.port -> ServiceMonitor on the app services */ -}}
+{{- if hasKey $mon "metrics" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" "metrics") }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" "metrics" "component" $k) | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "uchart.selectorLabels" (dict "root" $ "name" $k) | nindent 6 }}
+  endpoints:
+    {{- $m := get $mon "metrics" }}
+    {{- $endpoint := dict "port" (required "universal-app: monitoring.metrics.port is required" (get ($m | default dict) "port")) }}
+    {{- range $f := list "path" "interval" "scrapeTimeout" "scheme" "honorLabels" "bearerTokenFile" }}
+      {{- if hasKey ($m | default dict) $f }}{{- $_ := set $endpoint $f (get $m $f) }}{{- end }}
+    {{- end }}
+    {{- toYaml (list $endpoint) | nindent 4 }}
+{{- end }}
+
+{{- range $sn, $scfg := (get $mon "serviceMonitors" | default dict) }}
+---
+{{ include "uchart.serviceMonitorDoc" (dict "root" $
+    "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" $sn))
+    "logicalName" $sn "appKey" $k "cfg" $scfg) }}
+{{- end }}
+{{- end }}
+
+{{/* --- root shared serviceMonitors --- */}}
+{{- range $rn, $rcfg := (.Values.monitoring | default dict).serviceMonitors }}
+---
+{{ include "uchart.serviceMonitorDoc" (dict "root" $
+    "name" (include "uchart.resourceName" (dict "root" $ "name" $rn))
+    "logicalName" $rn "appKey" "" "cfg" $rcfg) }}
+{{- end }}

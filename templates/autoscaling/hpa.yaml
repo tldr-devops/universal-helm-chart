@@ -1,0 +1,38 @@
+{{/* Autoscaling (plan §33): one HPA or KEDA ScaledObject per app.
+Both on one workload is rejected during validation. */}}
+
+{{/* --- HorizontalPodAutoscaler (autoscaling/v2) --- */}}
+{{- range $k, $cfg := .Values.apps }}
+{{- $as := get ($cfg | default dict) "autoscaling" | default dict }}
+{{- if and (hasKey ($cfg | default dict) "autoscaling") (eq (get $as "type") "HPA") }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" "hpa") }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" "hpa" "component" $k) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: {{ default "Deployment" (get ($cfg | default dict) "type") }}
+    name: {{ include "uchart.resourceName" (dict "root" $ "app" $k) }}
+  {{- with (get $as "minReplicas") }}
+  minReplicas: {{ . }}
+  {{- end }}
+  {{- $max := get $as "maxReplicas" }}
+  {{- if empty $max }}
+  {{- include "uchart.fail" (dict "msg" (printf "apps.%s: autoscaling.maxReplicas is required for type HPA" $k)) }}
+  {{- end }}
+  maxReplicas: {{ $max }}
+  {{- with (get $as "metrics") }}
+  metrics:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with (get $as "behavior") }}
+  behavior:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

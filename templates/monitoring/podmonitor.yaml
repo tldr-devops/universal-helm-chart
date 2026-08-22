@@ -1,0 +1,42 @@
+{{/* PodMonitors (plan §35): app-level (defaults to the app's stable pod
+labels) and root shared. */}}
+
+{{- range $k, $cfg := .Values.apps }}
+{{- range $pn, $pcfg := (get (get ($cfg | default dict) "monitoring" | default dict) "podMonitors" | default dict) }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" $pn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $pn "component" $k) | nindent 4 }}
+spec:
+  selector:
+{{- $sel := get ($pcfg | default dict) "selector" }}
+{{- if $sel }}
+    {{- toYaml $sel | nindent 4 }}
+{{- else }}
+    matchLabels:
+      {{- include "uchart.selectorLabels" (dict "root" $ "name" $k) | nindent 6 }}
+{{- end }}
+  podMetricsEndpoints:
+    {{- toYaml (default list (get ($pcfg | default dict) "podMetricsEndpoints")) | nindent 4 }}
+{{- end }}
+{{- end }}
+
+{{- range $rn, $rcfg := (.Values.monitoring | default dict).podMonitors }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+  selector:
+    {{- toYaml (default dict (get ($rcfg | default dict) "selector")) | nindent 4 }}
+  podMetricsEndpoints:
+    {{- toYaml (default list (get ($rcfg | default dict) "podMetricsEndpoints")) | nindent 4 }}
+{{- end }}

@@ -1,0 +1,1 @@
+renderFailureMessage: autoscaling.type must be HPA or KEDA, got "VPA"

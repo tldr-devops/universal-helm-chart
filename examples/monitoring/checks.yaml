@@ -1,0 +1,11 @@
+expect:
+  - kind: ServiceMonitor
+    name: demo-api-metrics
+    fields:
+      spec.endpoints.0.port: metrics
+  - kind: PodMonitor
+    name: demo-worker-scrape
+  - kind: PrometheusRule
+    name: demo-worker-alerts
+count:
+  ServiceMonitor: 1

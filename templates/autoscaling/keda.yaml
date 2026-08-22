@@ -1,0 +1,42 @@
+{{/* KEDA ScaledObject (plan §33): keda.sh/v1alpha1 */}}
+{{/* --- KEDA ScaledObject (keda.sh/v1alpha1) --- */}}
+{{- range $k, $cfg := .Values.apps }}
+{{- $as := get ($cfg | default dict) "autoscaling" | default dict }}
+{{- if and (hasKey ($cfg | default dict) "autoscaling") (eq (get $as "type") "KEDA") }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" "keda") }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" "keda" "component" $k) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: {{ default "Deployment" (get ($cfg | default dict) "type") }}
+    name: {{ include "uchart.resourceName" (dict "root" $ "app" $k) }}
+  {{- with (get $as "minReplicas") }}
+  minReplicaCount: {{ . }}
+  {{- end }}
+  {{- with (get $as "maxReplicas") }}
+  maxReplicaCount: {{ . }}
+  {{- end }}
+  {{- with (get $as "pollingInterval") }}
+  pollingInterval: {{ . }}
+  {{- end }}
+  {{- with (get $as "cooldownPeriod") }}
+  cooldownPeriod: {{ . }}
+  {{- end }}
+  {{- with (get $as "advanced") }}
+  advanced:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- $triggers := get $as "triggers" }}
+  {{- if empty $triggers }}
+  {{- include "uchart.fail" (dict "msg" (printf "apps.%s: autoscaling.triggers is required for type KEDA" $k)) }}
+  {{- end }}
+  triggers:
+    {{- toYaml $triggers | nindent 4 }}
+{{- end }}
+{{- end }}

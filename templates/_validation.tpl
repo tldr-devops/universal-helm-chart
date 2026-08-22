@@ -155,6 +155,14 @@ include "uchart.validateApp" (dict "root" $ "appKey" $k "cfg" $cfg "kind" $type)
   {{- end -}}
 {{- end -}}
 
+{{- /* autoscaling: exactly one of HPA | KEDA, never both / unknown */ -}}
+{{- if hasKey $cfg "autoscaling" }}
+  {{- $ast := toString (default "" (get (default dict (get $cfg "autoscaling")) "type")) }}
+  {{- if not (has $ast (list "HPA" "KEDA")) }}
+    {{- include "uchart.fail" (dict "msg" (printf "apps.%s: autoscaling.type must be HPA or KEDA, got %q" $ctx.appKey $ast)) }}
+  {{- end }}
+{{- end }}
+
 {{- /* secret outcomes: exactly one known provider per logical secret */ -}}
 {{- range $sn, $sc := (get $cfg "secrets" | default dict) }}
   {{- $providers := list "externalSecret" "sealedSecret" -}}

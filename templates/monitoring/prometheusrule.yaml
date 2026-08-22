@@ -1,0 +1,31 @@
+{{/* PrometheusRules (plan §35): app-level and root shared, native groups. */}}
+
+{{- range $k, $cfg := .Values.apps }}
+{{- range $pr, $prcfg := (get (get ($cfg | default dict) "monitoring" | default dict) "prometheusRules" | default dict) }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" $pr) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $pr "component" $k) | nindent 4 }}
+spec:
+  groups:
+    {{- toYaml (default list (get ($prcfg | default dict) "groups")) | nindent 4 }}
+{{- end }}
+{{- end }}
+
+{{- range $rn, $rcfg := (.Values.monitoring | default dict).prometheusRules }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+  groups:
+    {{- toYaml (default list (get ($rcfg | default dict) "groups")) | nindent 4 }}
+{{- end }}
