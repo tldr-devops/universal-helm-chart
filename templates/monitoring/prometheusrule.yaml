@@ -1,6 +1,7 @@
 {{/* PrometheusRules (plan §35): app-level and root shared, native groups. */}}
 
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- range $pr, $prcfg := (get (get ($cfg | default dict) "monitoring" | default dict) "prometheusRules" | default dict) }}
 ---
 apiVersion: monitoring.coreos.com/v1

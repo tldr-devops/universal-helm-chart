@@ -1,5 +1,6 @@
 {{/* Deployments: apps with type Deployment (default) */}}
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- if and (kindIs "map" $cfg) (eq (default "Deployment" (get $cfg "type")) "Deployment") }}
 ---
 {{ include "uchart.templatedWorkload" (dict "root" $ "appKey" $k "cfg" $cfg

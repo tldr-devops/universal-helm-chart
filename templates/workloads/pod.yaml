@@ -1,5 +1,6 @@
 {{/* Bare Pods: apps with type Pod */}}
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- if and (kindIs "map" $cfg) (eq (get $cfg "type") "Pod") }}
 ---
 {{ include "uchart.podDoc" (dict "root" $ "appKey" $k "cfg" $cfg) }}

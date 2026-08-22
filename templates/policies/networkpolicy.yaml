@@ -113,7 +113,8 @@ egress:
 {{- end -}}
 
 {{/* --- per-app policies --- */}}
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- $c := default dict $cfg }}
 
 {{- /* shorthand: networkPolicy.{defaultDeny,ingress,egress} */ -}}

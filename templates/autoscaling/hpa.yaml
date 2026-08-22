@@ -2,7 +2,8 @@
 Both on one workload is rejected during validation. */}}
 
 {{/* --- HorizontalPodAutoscaler (autoscaling/v2) --- */}}
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- $as := get ($cfg | default dict) "autoscaling" | default dict }}
 {{- if and (hasKey ($cfg | default dict) "autoscaling") (eq (get $as "type") "HPA") }}
 ---

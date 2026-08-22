@@ -1,0 +1,75 @@
+expect:
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: nginx:1.27
+      # healthcheck -> livenessProbe
+      spec.template.spec.containers.0.livenessProbe.exec.command.0: curl
+      spec.template.spec.containers.0.livenessProbe.periodSeconds: 10s
+      spec.template.spec.containers.0.livenessProbe.failureThreshold: 3
+      spec.template.spec.containers.0.livenessProbe.initialDelaySeconds: 15s
+      # published ports become named ports with automatic Service
+      spec.template.spec.containers.0.ports.0.name: t443
+      spec.template.spec.containers.0.ports.1.name: t80
+      spec.template.spec.containers.0.resources.limits.memory: 256Mi
+      spec.template.spec.containers.0.resources.requests.cpu: 100m
+      # named volume -> implicit PVC mount
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-web-cache
+
+  - kind: Service
+    name: demo-web
+    fields:
+      spec.ports.0.name: t443
+      spec.ports.0.port: 8443
+      spec.ports.0.targetPort: t443
+      spec.ports.1.name: t80
+      spec.ports.1.port: 8080
+      spec.ports.1.targetPort: t80
+
+  - kind: Service
+    name: demo-api
+    fields:
+      spec.ports.0.name: t9090
+      spec.ports.0.port: 9090
+
+  - kind: PersistentVolumeClaim
+    name: demo-web-cache
+    fields:
+      spec.resources.requests.storage: 10Gi
+
+  - kind: ConfigMap
+    name: demo-app-config
+    fields:
+      data.app-config.conf.@startsWith: "listen"
+
+  - kind: Job
+    name: demo-api
+    fields:
+      spec.backoffLimit: 2
+      spec.template.spec.restartPolicy: Never
+      spec.template.spec.containers.0.command.0: /app/server
+      spec.template.spec.containers.0.args.0: --port=9090
+      spec.template.spec.securityContext.runAsUser: 1000
+      spec.template.spec.securityContext.runAsGroup: 1000
+      spec.template.spec.containers.0.env.0.name: DB_HOST
+      spec.template.spec.containers.0.env.1.name: LOG_LEVEL
+      # expose -> servicePort on the same container port
+      spec.template.spec.containers.0.ports.0.name: t9090
+      spec.template.spec.containers.0.ports.1.name: u9091
+      # volumeMounts sorted: cfg-app-config, data, sec-db-password
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /etc/compose/app-config
+      spec.template.spec.containers.0.volumeMounts.2.mountPath: /run/secrets/db_password
+
+  - kind: CronJob
+    name: demo-migration
+    fields:
+      spec.schedule: "0 4 * * *"
+      spec.jobTemplate.spec.template.spec.restartPolicy: OnFailure
+
+count:
+  Deployment: 1
+  Job: 1
+  CronJob: 1
+  Service: 2
+  ConfigMap: 1

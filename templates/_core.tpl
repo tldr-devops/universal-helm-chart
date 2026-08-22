@@ -45,7 +45,7 @@ Usage: include "uchart.serviceName" (dict "root" $ "appKey" $ownerAppOrEmpty "sp
 {{- get $spec "name" -}}
 {{- else if $hasRef -}}
 {{- $ref := get $spec "ref" | toString -}}
-{{- $appCfg := get $ctx.root.Values.apps $ctx.appKey | default dict -}}
+{{- $appCfg := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $ctx.appKey)) -}}
 {{- $appSvcs := get $appCfg "services" | default dict -}}
 {{- if and (ne ($ctx.appKey | toString) "") (hasKey $appSvcs $ref) -}}
 {{- include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey "name" $ref) -}}

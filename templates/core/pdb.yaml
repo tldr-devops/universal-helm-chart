@@ -1,6 +1,7 @@
 {{/* PodDisruptionBudgets (plan §34): apps.*.disruptionBudget -> policy/v1. */}}
 
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- $db := get ($cfg | default dict) "disruptionBudget" }}
 {{- if $db }}
 {{- $hasMin := not (empty (get ($db | default dict) "minAvailable")) }}

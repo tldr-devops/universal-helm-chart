@@ -140,7 +140,7 @@ emptyDir:
 {{- /* reference an entry from the app's canonical volumes map */ -}}
 {{- $vspec := default dict (get $m "volume") -}}
 {{- $vref := toString (default $vspec (get $vspec "ref")) -}}
-{{- $appCfg := get $ctx.root.Values.apps $ctx.appKey | default dict -}}
+{{- $appCfg := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $ctx.appKey)) -}}
 {{- $volumes := get $appCfg "volumes" | default dict -}}
 {{- if not (hasKey $volumes $vref) -}}
 {{- include "uchart.fail" (dict "msg" (printf "apps.%s: mounts.%s.volume.ref %q does not match any apps.%s.volumes.* entry" $ctx.appKey $ctx.name $vref $ctx.appKey)) -}}

@@ -32,7 +32,8 @@
 {{ include "uchart.pvcDoc" (dict "root" $ "name" (include "uchart.resourceName" (dict "root" $ "name" $rn)) "logicalName" $rn "pvc" $rcfg) }}
 {{- end }}
 
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- $c := default dict $cfg }}
 {{- range $pn, $pcfg := (get $c "persistentVolumeClaims" | default dict) }}
 ---

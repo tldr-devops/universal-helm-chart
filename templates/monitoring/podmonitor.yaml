@@ -1,7 +1,8 @@
 {{/* PodMonitors (plan §35): app-level (defaults to the app's stable pod
 labels) and root shared. */}}
 
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- range $pn, $pcfg := (get (get ($cfg | default dict) "monitoring" | default dict) "podMonitors" | default dict) }}
 ---
 apiVersion: monitoring.coreos.com/v1

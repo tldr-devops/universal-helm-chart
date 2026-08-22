@@ -46,7 +46,8 @@ Usage: include "uchart.checkNameCollisions" .
 {{- define "uchart.checkNameCollisions" -}}
 {{- $root := . -}}
 {{- $reg := dict -}}
-{{- range $k, $cfg := $root.Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $root) -}}
+{{- range $k, $cfg := $apps }}
 {{- $c := default dict $cfg }}
 {{- $fullname := include "uchart.resourceName" (dict "root" $root "app" $k) }}
 {{- include "uchart.registerName" (dict "reg" $reg "kind" (default "Deployment" (get $c "type")) "name" $fullname "where" (printf "apps.%s" $k)) }}

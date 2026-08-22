@@ -1,5 +1,6 @@
 {{/* Jobs: apps with type Job */}}
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- if and (kindIs "map" $cfg) (eq (get $cfg "type") "Job") }}
 ---
 {{ include "uchart.templatedWorkload" (dict "root" $ "appKey" $k "cfg" $cfg

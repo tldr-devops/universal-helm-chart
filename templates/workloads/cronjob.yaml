@@ -1,5 +1,6 @@
 {{/* CronJobs: apps with type CronJob */}}
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- if and (kindIs "map" $cfg) (eq (get $cfg "type") "CronJob") }}
 ---
 {{ include "uchart.cronjobDoc" (dict "root" $ "appKey" $k "cfg" $cfg) }}

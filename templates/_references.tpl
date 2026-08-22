@@ -23,7 +23,7 @@ Fails on unknown refs and on missing/ambiguous specs.
 {{- get $spec "name" -}}
 {{- else if $hasRef -}}
 {{- $ref := get $spec "ref" | toString -}}
-{{- $appCfg := get $ctx.root.Values.apps $ctx.appKey | default dict -}}
+{{- $appCfg := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $ctx.appKey)) -}}
 {{- $appSecrets := get $appCfg "secrets" | default dict -}}
 {{- if hasKey $appSecrets $ref -}}
 {{- include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey "name" $ref) -}}
@@ -55,11 +55,11 @@ Usage: include "uchart.configMapName" (dict "root" $ "appKey" $k "spec" $spec)
 {{- get $spec "name" -}}
 {{- else if $hasRef -}}
 {{- $ref := get $spec "ref" | toString -}}
-{{- $appCfg := get $ctx.root.Values.apps $ctx.appKey | default dict -}}
+{{- $appCfg := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $ctx.appKey)) -}}
 {{- $appConfigs := get $appCfg "configs" | default dict -}}
 {{- if hasKey $appConfigs $ref -}}
 {{- include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey "name" $ref) -}}
-{{- else if hasKey ($ctx.root.Values.configMaps | default dict) $ref -}}
+{{- else if hasKey (fromYaml (include "uchart.allConfigMaps" $ctx.root)) $ref -}}
 {{- include "uchart.resourceName" (dict "root" $ctx.root "name" $ref) -}}
 {{- else -}}
 {{- include "uchart.fail" (dict "msg" (printf "apps.%s: config ref %q does not match any chart-managed configmap (apps.%s.configs.*, configMaps.*)" $ctx.appKey $ref $ctx.appKey)) -}}
@@ -86,7 +86,7 @@ Usage: include "uchart.pvcName" (dict "root" $ "appKey" $k "spec" $spec)
 {{- get $spec "name" -}}
 {{- else if $hasRef -}}
 {{- $ref := get $spec "ref" | toString -}}
-{{- $appCfg := get $ctx.root.Values.apps $ctx.appKey | default dict -}}
+{{- $appCfg := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $ctx.appKey)) -}}
 {{- $appPvcs := get $appCfg "persistentVolumeClaims" | default dict -}}
 {{- if hasKey $appPvcs $ref -}}
 {{- include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey "name" $ref) -}}

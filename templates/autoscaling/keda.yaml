@@ -1,6 +1,7 @@
 {{/* KEDA ScaledObject (plan §33): keda.sh/v1alpha1 */}}
 {{/* --- KEDA ScaledObject (keda.sh/v1alpha1) --- */}}
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- $as := get ($cfg | default dict) "autoscaling" | default dict }}
 {{- if and (hasKey ($cfg | default dict) "autoscaling") (eq (get $as "type") "KEDA") }}
 ---

@@ -91,7 +91,7 @@ def check_fields(doc, fields, errs, where):
                             f"{len(actual) if hasattr(actual, '__len__') else None}, want len {want}")
             continue
         base, op = path, ""
-        for suffix, name in (("@startsWith", "startsWith"), ("@endsWith", "endsWith")):
+        for suffix, name in ((".@startsWith", "startsWith"), (".@endsWith", "endsWith")):
             if path.endswith(suffix):
                 base, op = path[: -len(suffix)], name
                 break

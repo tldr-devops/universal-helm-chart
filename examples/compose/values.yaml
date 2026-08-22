@@ -1,0 +1,68 @@
+compose:
+  services:
+    web:
+      image: nginx:1.27
+      ports:
+        - "8080:80"
+        - "8443:443"
+      environment:
+        NGINX_ENTRYPOINT: quiet
+      healthcheck:
+        test: ["CMD", "curl", "-f", "http://localhost:80"]
+        interval: 10s
+        timeout: 5s
+        retries: 3
+        start_period: 15s
+      deploy:
+        replicas: 2
+        resources:
+          limits:
+            memory: 256Mi
+          reservations:
+            cpu: 100m
+      volumes:
+        - cache:/var/cache/nginx
+
+    api:
+      image: ghcr.io/example/api:1.4
+      entrypoint: ["/app/server"]
+      command: ["--port=9090"]
+      user: "1000:1000"
+      expose:
+        - 9090/tcp
+        - 9091/udp
+      environment:
+        - LOG_LEVEL=info
+        - DB_HOST=postgres
+      configs:
+        - app-config
+      secrets:
+        - source: db-password
+          target: /run/secrets/db_password
+      volumes:
+        - data:/data
+      x-kubernetes:
+        type: Job
+        restart: "no"
+        backoffLimit: 2
+
+    migration:
+      image: ghcr.io/example/api:1.4
+      command: ["/app/migrate"]
+      restart: "on-failure"
+      x-kubernetes:
+        type: CronJob
+        schedule: "0 4 * * *"
+
+  configs:
+    app-config:
+      content: |
+        listen: ":9090"
+
+  secrets:
+    db-password:
+      external: true
+
+  volumes:
+    cache: {}
+    data: {}

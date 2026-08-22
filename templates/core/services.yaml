@@ -1,7 +1,8 @@
 {{/* Services: automatic (from ports.*.servicePort), explicit app services,
 root shared services, generated StatefulSet headless service. */}}
 
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- $c := default dict $cfg }}
 {{- /* --- automatic service from servicePort declarations --- */ -}}
 {{- $autoPorts := dict }}

@@ -15,7 +15,7 @@ include "uchart.serviceLookup" (dict "root" $ "appKey" $ownerOrEmpty "ref" $r)
 {{- $ref := toString .ref -}}
 {{- if and (ne $appKey "") (eq $ref "default") -}}
 {{- /* automatic service of an app */ -}}
-{{- $c := get $ctx.root.Values.apps $appKey | default dict -}}
+{{- $c := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $appKey)) -}}
 {{- $autoPorts := dict -}}
 {{- range $pn, $pd := (get $c "ports" | default dict) -}}
 {{- if and (kindIs "map" $pd) (hasKey $pd "servicePort") -}}
@@ -26,7 +26,7 @@ include "uchart.serviceLookup" (dict "root" $ "appKey" $ownerOrEmpty "ref" $r)
 {{- else -}}
 {{- $svcCfg := dict -}}
 {{- if ne $appKey "" -}}
-{{- $appCfg := get $ctx.root.Values.apps $appKey | default dict -}}
+{{- $appCfg := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $appKey)) -}}
 {{- $svcCfg = get (get $appCfg "services" | default dict) $ref -}}
 {{- end -}}
 {{- if or (empty $svcCfg) (not $svcCfg) -}}

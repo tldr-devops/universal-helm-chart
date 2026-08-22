@@ -1,6 +1,7 @@
 {{/* ConfigMaps: app-local configs + root shared configMaps (plan §22, §43). */}}
 
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- range $cn, $ccfg := (get ($cfg | default dict) "configs" | default dict) }}
 ---
 apiVersion: v1
@@ -20,7 +21,8 @@ data:
 {{- end }}
 {{- end }}
 
-{{- range $rn, $rcfg := .Values.configMaps }}
+{{- $cms := fromYaml (include "uchart.allConfigMaps" $) -}}
+{{- range $rn, $rcfg := $cms }}
 ---
 apiVersion: v1
 kind: ConfigMap

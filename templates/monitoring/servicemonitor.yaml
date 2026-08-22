@@ -36,7 +36,8 @@ spec:
 {{- end -}}
 
 {{/* --- per-app: metrics shorthand + advanced serviceMonitors --- */}}
-{{- range $k, $cfg := .Values.apps }}
+{{- $apps := fromYaml (include "uchart.allApps" $) -}}
+{{- range $k, $cfg := $apps }}
 {{- $mon := get ($cfg | default dict) "monitoring" | default dict }}
 
 {{- /* shorthand: monitoring.metrics.port -> ServiceMonitor on the app services */ -}}
