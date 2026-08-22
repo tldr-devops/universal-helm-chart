@@ -1,5 +1,8 @@
 # Universal Application Helm Chart
 
+[![CI](https://github.com/example/universal-helm-chart/actions/workflows/ci.yml/badge.svg)](https://github.com/example/universal-helm-chart/actions/workflows/ci.yml)
+[![Release](https://github.com/example/universal-helm-chart/actions/workflows/release.yml/badge.svg)](https://github.com/example/universal-helm-chart/actions/workflows/release.yml)
+
 A single, dependency-free Helm chart for describing and deploying **arbitrary application stacks** on Kubernetes — from one small container to complex multi-component systems — without forking the chart.
 
 - **Helm:** `>=3.8.0`
@@ -8,6 +11,14 @@ A single, dependency-free Helm chart for describing and deploying **arbitrary ap
 
 ```console
 helm install my-release ./universal-app -f my-values.yaml
+```
+
+Install a released version from GitHub Container Registry (OCI):
+
+```console
+helm registry login ghcr.io            # a GitHub token with read:packages
+helm install my-release oci://ghcr.io/<owner>/charts/universal-app \
+  --version 1.2.3 -f my-values.yaml
 ```
 
 ---
@@ -320,14 +331,27 @@ The public API is the values surface + `values.schema.json`, versioned semantica
 ## 14. Development & testing
 
 ```console
-make lint      # helm lint over all examples
-make test      # render all examples + fixture assertions (tests/)
-make test-one F=examples/minimal/values.yaml
+./tests/run-tests.sh          # helm lint + helm template + assertions over all examples
+./tests/run-tests.sh minimal  # subset by example name
 ```
 
-The gate runs `helm lint`, `helm template` (with `values.schema.json` active) and structural assertions over every example, including negative cases that pin exact validation messages. Determinism (two renders byte-identical) and security defaults are checked as part of release review. When available, `helm-unittest`, `kubeconform` and `chart-testing`/`kind` are recommended additions (see `docs/resources.md` for the exact API/CRD inventory). Contribution rules live in [`AGENTS.md`](AGENTS.md); the full values surface is documented in [`docs/values.md`](docs/values.md).
+The same gate runs on every push and pull request (`.github/workflows/ci.yml`).
 
-## 15. Documentation map
+## 15. Release process
+
+1. Bump `version:` in `Chart.yaml` (semver; the tag must match it).
+2. Merge to the default branch, then tag and push:
+
+   ```console
+   git tag v1.2.3
+   git push origin v1.2.3
+   ```
+
+3. `.github/workflows/release.yml` re-runs the full test suite, packages the chart (`helm package`), verifies the tag/version consistency, pushes `oci://ghcr.io/<owner>/charts/universal-app:1.2.3` to GHCR and creates a GitHub Release with the packaged `.tgz`.
+
+The first release of a package is private by default — switch visibility in *Package settings* once if you want anonymous pulls.
+
+## 16. Documentation map
 
 | Document | Contents |
 |---|---|

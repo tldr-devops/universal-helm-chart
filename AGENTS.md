@@ -33,4 +33,6 @@ Run before every commit:
 ./tests/run-tests.sh          # helm lint + helm template + assertions over all examples
 ```
 
+CI runs the same gate on every push/PR (`.github/workflows/ci.yml`). Releases are tag-driven: `Chart.yaml version:` must equal the pushed `vX.Y.Z` tag; `.github/workflows/release.yml` re-runs the gate, packages and publishes to `ghcr.io/<owner>/charts` (OCI) and attaches the `.tgz` to a GitHub Release.
+
 Every new feature ships with: at least one positive example asserting rendered fields, one negative example pinning its validation message (`renderFailureMessage`), and updates to `docs/values.md` when the values surface changes.
