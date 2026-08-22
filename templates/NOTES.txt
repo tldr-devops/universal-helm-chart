@@ -1,0 +1,21 @@
+{{- if .Values.apps }}
+{{- range $app, $cfg := .Values.apps }}
+
+=============================================================
+  App: {{ $app }}   ({{ default "Deployment" ($cfg | default dict).type }})
+=============================================================
+{{- end }}
+{{- else }}
+=============================================================
+  No apps defined.
+  Define workloads under apps.<name> in your values, e.g.:
+
+    apps:
+      api:
+        image: ghcr.io/example/api:1.0
+        ports:
+          http:
+            containerPort: 8080
+            servicePort: 80
+=============================================================
+{{- end }}

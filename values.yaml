@@ -1,0 +1,118 @@
+# ============================================================================
+# Universal Application Helm Chart - values
+#
+# Primary abstraction:  apps.<name>  = one Kubernetes workload / Pod template.
+# Presence of a dictionary key enables the resource; absence disables it.
+# Merge order: chart defaults -> global -> apps.<name> -> resource-specific
+#              -> overrides -> patches (maps deep-merge, lists replace).
+# See docs/values.md and docs/resources.md for details.
+# ============================================================================
+
+global:
+  # -- Override the chart-level name portion used in generated names.
+  nameOverride: ""
+  # -- Fully override all generated resource names base.
+  fullnameOverride: ""
+
+  # -- Target namespace override for every generated resource ("": release namespace).
+  namespace: ""
+
+  # -- Labels added to every generated resource (merged after standard labels).
+  labels: {}
+  # -- Annotations added to every generated resource.
+  annotations: {}
+
+  # -- Registry prefix applied to images that contain no registry host.
+  imageRegistry: ""
+  # -- imagePullSecrets attached to every workload pod spec.
+  imagePullSecrets: []
+
+  # -- Default storageClass for generated PVCs and volumeClaimTemplates.
+  storageClass: ""
+
+  # -- Environment variables merged into every container (app/container env wins).
+  env: {}
+  # -- envFrom sources merged into every container.
+  envFrom: []
+
+  # -- Default container resources.
+  resources: {}
+
+  # -- Pod-level securityContext defaults.
+  securityContext: {}
+  # -- Container-level securityContext defaults. Hardened by default;
+  #     not forced onto readOnlyRootFilesystem / runAsNonRoot / fixed UID on purpose.
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+  priorityClassName: ""
+  runtimeClassName: ""
+
+  terminationGracePeriodSeconds: 30
+
+  # -- Opt-in gate for cluster-scoped resources (ClusterRole, ClusterRoleBinding,
+  #     ClusterSecretStore, ClusterIssuer, CiliumClusterwideNetworkPolicy, ...).
+  allowClusterScopedResources: false
+
+# ---------------------------------------------------------------------------
+# Applications: one key = one workload / Pod template (not one container).
+# ---------------------------------------------------------------------------
+apps: {}
+
+# ---------------------------------------------------------------------------
+# Docker Compose frontend (isolated namespace; normalized into the same model).
+# ---------------------------------------------------------------------------
+compose: {}
+
+# ---------------------------------------------------------------------------
+# Root-level shared resources (not logically owned by a single app).
+# ---------------------------------------------------------------------------
+configMaps: {}
+persistentVolumeClaims: {}
+services: {}
+serviceAccounts: {}
+ingresses: {}
+
+externalSecrets: {}
+secretStores: {}
+clusterSecretStores: {}
+sealedSecrets: {}
+
+certificates: {}
+issuers: {}
+clusterIssuers: {}
+
+rbac:
+  roles: {}
+  roleBindings: {}
+  clusterRoles: {}
+  clusterRoleBindings: {}
+
+networkPolicies: {}
+ciliumNetworkPolicies: {}
+ciliumClusterwideNetworkPolicies: {}
+
+monitoring:
+  serviceMonitors: {}
+  podMonitors: {}
+  prometheusRules: {}
+
+argocd:
+  applications: {}
+  applicationSets: {}
+
+# ---------------------------------------------------------------------------
+# Escape hatches.
+# ---------------------------------------------------------------------------
+# -- Raw manifests rendered verbatim (list of Kubernetes objects or strings).
+extraObjects: []
+# -- Release-level patches applied after rendering.
+patches: []

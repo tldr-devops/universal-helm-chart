@@ -1,0 +1,22 @@
+# Patterns to ignore when building packages.
+.DS_Store
+.git/
+.gitignore
+.bzr
+.bzrignore
+.helmignore
+CVS
+Subversion Files
+
+# Repository / CI files
+LICENSE
+README.md
+AGENTS.md
+plans/
+docs/
+examples/
+tests/
+Makefile
+.github/
+
+*.md
