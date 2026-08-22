@@ -1,41 +1,50 @@
-{{/* ConfigMaps: app-local configs + root shared configMaps (plan §22, §43). */}}
+{{/* ConfigMaps: app-local configs + root shared configMaps + compose configs
+(plan §22, §43, §50). */}}
+
+{{/*
+Build one ConfigMap document body.
+Usage: include "uchart.configMapDocInner" (dict "root" $ "name" $fullName
+       "logicalName" $ln "appKey" $ownerOrEmpty "cfg" $cmcfg)
+*/}}
+{{- define "uchart.configMapDocBody" -}}
+{{- $ctx := . -}}
+{{- $c := default dict $ctx.cfg -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $ctx.name }}
+  namespace: {{ include "uchart.namespace" $ctx.root }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ctx.root "name" $ctx.logicalName "component" (default $ctx.logicalName $ctx.appKey)) | nindent 4 }}
+data:
+  {{- range $dk, $dv := (get $c "data" | default dict) }}
+  {{ $dk }}: {{ toString $dv | quote }}
+  {{- end }}
+  {{- range $bk, $bv := (get $c "binaryData" | default dict) }}
+  {{ $bk }}: {{ toString $bv | quote }}
+  {{- end }}
+{{- end -}}
+
+{{- define "uchart.configMapDoc" -}}
+{{- include "uchart.finalize" (dict "root" .root "kind" "ConfigMap"
+      "logicalName" .logicalName "appKey" (default "" .appKey)
+      "doc" (include "uchart.configMapDocBody" .)) -}}
+{{- end -}}
 
 {{- $apps := fromYaml (include "uchart.allApps" $) -}}
 {{- range $k, $cfg := $apps }}
 {{- range $cn, $ccfg := (get ($cfg | default dict) "configs" | default dict) }}
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" $cn) }}
-  namespace: {{ include "uchart.namespace" $ }}
-  labels:
-    {{- include "uchart.labels" (dict "root" $ "name" $cn "component" $k) | nindent 4 }}
-data:
-  {{- range $dk, $dv := (get ($ccfg | default dict) "data" | default dict) }}
-  {{ $dk }}: {{ toString $dv | quote }}
-  {{- end }}
-  {{- range $bk, $bv := (get ($ccfg | default dict) "binaryData" | default dict) }}
-  {{ $bk }}: {{ toString $bv | quote }}
-  {{- end }}
+{{ include "uchart.configMapDoc" (dict "root" $
+    "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" $cn))
+    "logicalName" $cn "appKey" $k "cfg" $ccfg) }}
 {{- end }}
 {{- end }}
 
 {{- $cms := fromYaml (include "uchart.allConfigMaps" $) -}}
 {{- range $rn, $rcfg := $cms }}
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
-  namespace: {{ include "uchart.namespace" $ }}
-  labels:
-    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
-data:
-  {{- range $dk, $dv := (get ($rcfg | default dict) "data" | default dict) }}
-  {{ $dk }}: {{ toString $dv | quote }}
-  {{- end }}
-  {{- range $bk, $bv := (get ($rcfg | default dict) "binaryData" | default dict) }}
-  {{ $bk }}: {{ toString $bv | quote }}
-  {{- end }}
+{{ include "uchart.configMapDoc" (dict "root" $
+    "name" (include "uchart.resourceName" (dict "root" $ "name" $rn))
+    "logicalName" $rn "appKey" "" "cfg" $rcfg) }}
 {{- end }}

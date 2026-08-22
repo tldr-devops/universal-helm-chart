@@ -187,7 +187,7 @@ Build a full PVC document body.
 Usage: include "uchart.pvcDoc" (dict "root" $ "name" $fullName
        "logicalName" $key "pvc" $cfg)
 */}}
-{{- define "uchart.pvcDoc" -}}
+{{- define "uchart.pvcDocInner" -}}
 {{- $ctx := . -}}
 {{- $g := default dict $ctx.root.Values.global -}}
 apiVersion: v1

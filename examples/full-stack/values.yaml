@@ -1,0 +1,128 @@
+# Canonical full-stack application (plan §70): one compact values file that
+# exercises the whole chart surface without repeating Kubernetes boilerplate.
+global:
+  imageRegistry: ghcr.io
+  storageClass: standard
+  labels:
+    app.kubernetes.io/part-of: platform
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+apps:
+  api:
+    replicas: 3
+
+    image: example/api:1.4
+
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+      metrics:
+        containerPort: 9090
+        servicePort: 9090
+
+    env:
+      LOG_LEVEL: info
+      DATABASE_PASSWORD:
+        secret:
+          ref: database
+          key: password
+
+    configs:
+      application:
+        data:
+          config.yaml: |
+            server:
+              listen: ":8080"
+
+    secrets:
+      database:
+        externalSecret:
+          refreshInterval: 1h
+          secretStoreRef:
+            name: production
+            kind: ClusterSecretStore
+          data:
+            password:
+              remoteRef:
+                key: production/database
+                property: password
+
+    mounts:
+      config:
+        config:
+          ref: application
+          key: config.yaml
+        path: /etc/app/config.yaml
+      data:
+        pvc:
+          size: 10Gi
+        path: /data
+
+    ingress:
+      public:
+        className: nginx
+        hosts:
+          - host: api.example.com
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    ref: default
+                  port: http
+        tls:
+          - secretName: api-tls
+            hosts:
+              - api.example.com
+
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: public
+              namespace: gateway-system
+          hostnames:
+            - api.example.com
+          port: http
+
+    autoscaling:
+      type: HPA
+      minReplicas: 3
+      maxReplicas: 20
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+
+    disruptionBudget:
+      minAvailable: 2
+
+    monitoring:
+      metrics:
+        port: metrics
+        interval: 30s
+
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: frontend
+          ports: [http]
+
+    serviceAccount:
+      automountServiceAccountToken: false
+
+secretStores:
+  production:
+    spec:
+      provider:
+        aws:
+          service: SecretsManager
+          region: eu-central-1

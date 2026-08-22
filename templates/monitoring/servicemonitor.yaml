@@ -3,10 +3,10 @@ advanced serviceMonitors maps, per-app and root shared. */}}
 
 {{/*
 Build a ServiceMonitor document body.
-Usage: include "uchart.serviceMonitorDoc" (dict "root" $ "name" $fullName
+Usage: include "uchart.serviceMonitorDocInner" (dict "root" $ "name" $fullName
        "logicalName" $key "appKey" $ownerOrEmpty "cfg" $smcfg)
 */}}
-{{- define "uchart.serviceMonitorDoc" -}}
+{{- define "uchart.serviceMonitorDocInner" -}}
 {{- $ctx := . -}}
 {{- $c := default dict $ctx.cfg -}}
 apiVersion: monitoring.coreos.com/v1
@@ -65,7 +65,7 @@ spec:
 
 {{- range $sn, $scfg := (get $mon "serviceMonitors" | default dict) }}
 ---
-{{ include "uchart.serviceMonitorDoc" (dict "root" $
+{{ include "uchart.serviceMonitorDocInner" (dict "root" $
     "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" $sn))
     "logicalName" $sn "appKey" $k "cfg" $scfg) }}
 {{- end }}
@@ -74,7 +74,13 @@ spec:
 {{/* --- root shared serviceMonitors --- */}}
 {{- range $rn, $rcfg := (.Values.monitoring | default dict).serviceMonitors }}
 ---
-{{ include "uchart.serviceMonitorDoc" (dict "root" $
+{{ include "uchart.serviceMonitorDocInner" (dict "root" $
     "name" (include "uchart.resourceName" (dict "root" $ "name" $rn))
     "logicalName" $rn "appKey" "" "cfg" $rcfg) }}
 {{- end }}
+
+{{- define "uchart.serviceMonitorDoc" -}}
+{{- include "uchart.finalize" (dict "root" .root "kind" "ServiceMonitor"
+      "logicalName" .logicalName "appKey" (default "" .appKey)
+      "doc" (include "uchart.serviceMonitorDocInner" .)) -}}
+{{- end -}}

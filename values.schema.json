@@ -1,0 +1,132 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "universal-app values",
+  "description": "Public values API of the universal-app chart. Top-level keys and global defaults are validated strictly to catch typos; app-level and operator-native structures stay open-ended by design (escape hatches: overrides, patch, extraObjects, raw specs). Merge order: chart defaults -> global -> apps.<name> -> resource-specific -> overrides -> patches. Lists replace; maps deep-merge.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "nameOverride": {"type": "string"},
+        "fullnameOverride": {"type": "string"},
+        "namespace": {"type": "string"},
+        "labels": {"type": "object"},
+        "annotations": {"type": "object"},
+        "imageRegistry": {"type": "string"},
+        "imagePullSecrets": {
+          "type": "array",
+          "items": {}
+        },
+        "storageClass": {"type": "string"},
+        "env": {"type": "object"},
+        "envFrom": {"type": "array", "items": {}},
+        "resources": {"type": "object"},
+        "securityContext": {"type": "object"},
+        "containerSecurityContext": {"type": "object"},
+        "nodeSelector": {"type": "object"},
+        "tolerations": {"type": "array", "items": {}},
+        "affinity": {"type": "object"},
+        "topologySpreadConstraints": {"type": "array", "items": {}},
+        "priorityClassName": {"type": "string"},
+        "runtimeClassName": {"type": "string"},
+        "terminationGracePeriodSeconds": {"type": ["integer", "number"]},
+        "allowClusterScopedResources": {"type": "boolean"},
+        "externalSecrets": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apiVersion": {"type": "string"}
+          }
+        }
+      }
+    },
+    "apps": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+        "maxLength": 63
+      },
+      "additionalProperties": {"type": "object"}
+    },
+    "compose": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "services": {"type": "object"},
+        "volumes": {"type": "object"},
+        "configs": {"type": "object"},
+        "secrets": {"type": "object"}
+      }
+    },
+    "configMaps": {"type": "object", "additionalProperties": {"type": "object"}},
+    "persistentVolumeClaims": {"type": "object", "additionalProperties": {"type": "object"}},
+    "services": {"type": "object", "additionalProperties": {"type": "object"}},
+    "serviceAccounts": {"type": "object", "additionalProperties": {"type": "object"}},
+    "ingresses": {"type": "object", "additionalProperties": {"type": "object"}},
+    "externalSecrets": {"type": "object", "additionalProperties": {"type": "object"}},
+    "secretStores": {"type": "object", "additionalProperties": {"type": "object"}},
+    "clusterSecretStores": {"type": "object", "additionalProperties": {"type": "object"}},
+    "sealedSecrets": {"type": "object", "additionalProperties": {"type": "object"}},
+    "certificates": {"type": "object", "additionalProperties": {"type": "object"}},
+    "issuers": {"type": "object", "additionalProperties": {"type": "object"}},
+    "clusterIssuers": {"type": "object", "additionalProperties": {"type": "object"}},
+    "rbac": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "roles": {"type": "object"},
+        "roleBindings": {"type": "object"},
+        "clusterRoles": {"type": "object"},
+        "clusterRoleBindings": {"type": "object"}
+      }
+    },
+    "networkPolicies": {"type": "object", "additionalProperties": {"type": "object"}},
+    "ciliumNetworkPolicies": {"type": "object", "additionalProperties": {"type": "object"}},
+    "ciliumClusterwideNetworkPolicies": {"type": "object", "additionalProperties": {"type": "object"}},
+    "monitoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "serviceMonitors": {"type": "object"},
+        "podMonitors": {"type": "object"},
+        "prometheusRules": {"type": "object"}
+      }
+    },
+    "argocd": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "applications": {"type": "object"},
+        "applicationSets": {"type": "object"}
+      }
+    },
+    "extraObjects": {
+      "type": "array",
+      "items": {}
+    },
+    "patches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target"],
+        "properties": {
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "properties": {
+              "kind": {"type": "string"},
+              "app": {"type": "string"},
+              "name": {"type": "string"}
+            }
+          },
+          "type": {"enum": ["merge", "json6902"]},
+          "patch": {}
+        }
+      }
+    }
+  }
+}

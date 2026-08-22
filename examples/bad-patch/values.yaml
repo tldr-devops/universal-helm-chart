@@ -1,0 +1,12 @@
+apps:
+  api:
+    image: example/api:1.0
+patches:
+  - target:
+      kind: Deployment
+      app: api
+    type: strategic-merge
+    patch:
+      metadata:
+        annotations:
+          a: b

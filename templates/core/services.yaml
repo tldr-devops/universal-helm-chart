@@ -1,5 +1,29 @@
 {{/* Services: automatic (from ports.*.servicePort), explicit app services,
-root shared services, generated StatefulSet headless service. */}}
+root shared services, generated StatefulSet headless service (plan §15-§16). */}}
+
+{{/*
+Build one Service document body.
+Usage: include "uchart.serviceDocBody" (dict "root" $ "name" $fullName
+       "logicalName" $ln "appKey" $ownerOrEmpty "svc" $cfg "defaultSelector" bool)
+*/}}
+{{- define "uchart.serviceDocBody" -}}
+{{- $ctx := . -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $ctx.name }}
+  namespace: {{ include "uchart.namespace" $ctx.root }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ctx.root "name" $ctx.logicalName "component" (default $ctx.logicalName $ctx.appKey)) | nindent 4 }}
+spec:
+  {{- include "uchart.serviceSpec" (dict "root" $ctx.root "appKey" $ctx.appKey "svc" (default dict $ctx.svc) "defaultSelector" (default false $ctx.defaultSelector)) | nindent 2 }}
+{{- end -}}
+
+{{- define "uchart.serviceDoc" -}}
+{{- include "uchart.finalize" (dict "root" .root "kind" "Service"
+      "logicalName" .logicalName "appKey" (default "" .appKey)
+      "doc" (include "uchart.serviceDocBody" .)) -}}
+{{- end -}}
 
 {{- $apps := fromYaml (include "uchart.allApps" $) -}}
 {{- range $k, $cfg := $apps }}
@@ -17,58 +41,37 @@ root shared services, generated StatefulSet headless service. */}}
 {{- end }}
 {{- if $autoPorts }}
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k) }}
-  namespace: {{ include "uchart.namespace" $ }}
-  labels:
-    {{- include "uchart.labels" (dict "root" $ "name" $k) | nindent 4 }}
-spec:
-  {{- include "uchart.serviceSpec" (dict "root" $ "appKey" $k "svc" (dict "ports" $autoPorts) "defaultSelector" true) | nindent 2 }}
+{{ include "uchart.serviceDoc" (dict "root" $
+    "name" (include "uchart.resourceName" (dict "root" $ "app" $k))
+    "logicalName" "default" "appKey" $k
+    "svc" (dict "ports" $autoPorts) "defaultSelector" true) }}
 {{- end }}
 
 {{- /* --- explicit app services --- */ -}}
 {{- range $sn, $scfg := $svcs }}
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" $sn) }}
-  namespace: {{ include "uchart.namespace" $ }}
-  labels:
-    {{- include "uchart.labels" (dict "root" $ "name" $sn "component" $k) | nindent 4 }}
-spec:
-  {{- include "uchart.serviceSpec" (dict "root" $ "appKey" $k "svc" $scfg "defaultSelector" true) | nindent 2 }}
+{{ include "uchart.serviceDoc" (dict "root" $
+    "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" $sn))
+    "logicalName" $sn "appKey" $k
+    "svc" $scfg "defaultSelector" true) }}
 {{- end }}
 
 {{- /* --- generated headless service for StatefulSets without explicit serviceName --- */ -}}
 {{- if and (eq (get $c "type") "StatefulSet") (not (hasKey $c "serviceName")) (not (hasKey $svcs "headless")) }}
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" "headless") }}
-  namespace: {{ include "uchart.namespace" $ }}
-  labels:
-    {{- include "uchart.labels" (dict "root" $ "name" "headless" "component" $k) | nindent 4 }}
-spec:
-  {{- include "uchart.serviceSpec" (dict "root" $ "appKey" $k
-      "svc" (dict "clusterIP" "None" "publishNotReadyAddresses" true)
-      "defaultSelector" true) | nindent 2 }}
+{{ include "uchart.serviceDoc" (dict "root" $
+    "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" "headless"))
+    "logicalName" "headless" "appKey" $k
+    "svc" (dict "clusterIP" "None" "publishNotReadyAddresses" true)
+    "defaultSelector" true) }}
 {{- end }}
 {{- end }}
 
 {{- /* --- root shared services --- */ -}}
 {{- range $rn, $rcfg := .Values.services }}
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
-  namespace: {{ include "uchart.namespace" $ }}
-  labels:
-    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
-spec:
-  {{- include "uchart.serviceSpec" (dict "root" $ "appKey" "" "svc" $rcfg "defaultSelector" false) | nindent 2 }}
+{{ include "uchart.serviceDoc" (dict "root" $
+    "name" (include "uchart.resourceName" (dict "root" $ "name" $rn))
+    "logicalName" $rn "appKey" ""
+    "svc" $rcfg "defaultSelector" false) }}
 {{- end }}

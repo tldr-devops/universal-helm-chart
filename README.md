@@ -325,7 +325,7 @@ make test      # render all examples + fixture assertions (tests/)
 make test-one F=examples/minimal/values.yaml
 ```
 
-The test harness runs `helm lint`, `helm template` and Python-based structural assertions over rendered manifests. When available, `helm-unittest`, `kubeconform` and `chart-testing`/`kind` are recommended additions (see `docs/resources.md` for the exact API/CRD inventory used for schema validation). See `AGENTS.md` for contribution rules.
+The gate runs `helm lint`, `helm template` (with `values.schema.json` active) and structural assertions over every example, including negative cases that pin exact validation messages. Determinism (two renders byte-identical) and security defaults are checked as part of release review. When available, `helm-unittest`, `kubeconform` and `chart-testing`/`kind` are recommended additions (see `docs/resources.md` for the exact API/CRD inventory). Contribution rules live in [`AGENTS.md`](AGENTS.md); the full values surface is documented in [`docs/values.md`](docs/values.md).
 
 ## 15. Documentation map
 

@@ -1,0 +1,26 @@
+expect:
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 2
+      metadata.annotations.example.com/patched-by: universal-app
+      spec.template.metadata.labels.example.com/tier: backend
+
+  - kind: Service
+    name: demo-api
+    fields:
+      spec.ports.0.name: t80
+      spec.ports.0.port: 80
+      spec.ports.1.name: t-extra
+      spec.ports.1.port: 8443
+
+  - kind: ConfigMap
+    name: demo-api-settings
+    fields:
+      data.mode: patched
+      data.extra: "1"
+
+count:
+  Deployment: 1
+  Service: 1
+  ConfigMap: 1

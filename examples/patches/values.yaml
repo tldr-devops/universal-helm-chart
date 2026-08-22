@@ -1,0 +1,60 @@
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    replicas: 2
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+
+    configs:
+      settings:
+        data:
+          mode: standard
+
+patches:
+  # JSON Merge Patch: deep-merge annotations into pod template metadata
+  - target:
+      kind: Deployment
+      app: api
+    type: merge
+    patch:
+      spec:
+        template:
+          metadata:
+            labels:
+              example.com/tier: backend
+      metadata:
+        annotations:
+          example.com/patched-by: universal-app
+
+  # JSON Merge Patch targeting the automatic Service
+  - target:
+      kind: Service
+      app: api
+      name: default
+    type: merge
+    # NOTE: merge-patch lists REPLACE - provide the full desired port list
+    patch:
+      spec:
+        ports:
+          - name: t80
+            port: 80
+            targetPort: t80
+          - name: t-extra
+            port: 8443
+            targetPort: 8443
+
+  # json6902 over map targets
+  - target:
+      kind: ConfigMap
+      app: api
+      name: settings
+    type: json6902
+    patch:
+      - op: replace
+        path: /data/mode
+        value: patched
+      - op: add
+        path: /data/extra
+        value: "1"

@@ -94,7 +94,7 @@ Assemble a full Route document.
 Usage: include "uchart.routeDoc" (dict "root" $ "appKey" $k "apiVersion" $av
        "kindName" $kindName "routeName" $rn "cfg" $routeCfg)
 */}}
-{{- define "uchart.routeDoc" -}}
+{{- define "uchart.routeDocInner" -}}
 {{- $ctx := . -}}
 {{- $cfg := default dict $ctx.cfg -}}
 apiVersion: {{ $ctx.apiVersion }}
@@ -114,4 +114,10 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   {{- include "uchart.routeRules" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg "where" (printf "%s %s" $ctx.kindName $ctx.routeName)) | nindent 2 }}
+{{- end }}
+
+{{- define "uchart.routeDoc" -}}
+{{- include "uchart.finalize" (dict "root" .root "kind" .kindName
+      "logicalName" .routeName "appKey" .appKey
+      "doc" (include "uchart.routeDocInner" .)) -}}
 {{- end -}}

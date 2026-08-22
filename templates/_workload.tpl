@@ -134,7 +134,9 @@ the first template action, otherwise the separator glues to the document.
 {{- if not (empty .) -}}{{- $_ := set $finalSpec "volumeClaimTemplates" . -}}{{- end -}}
 {{- end -}}
 {{- $_ := set $doc "spec" $finalSpec -}}
-{{- include "uchart.applyOverrides" (dict "root" $ctx.root "cfg" $cfg "kind" $ctx.kind "doc" (toYaml $doc)) -}}
+{{- include "uchart.finalize" (dict "root" $ctx.root "kind" $ctx.kind
+      "logicalName" $ctx.appKey "appKey" $ctx.appKey
+      "doc" (include "uchart.applyOverrides" (dict "root" $ctx.root "cfg" $cfg "kind" $ctx.kind "doc" (toYaml $doc)))) -}}
 {{- end -}}
 
 {{/*
@@ -176,7 +178,9 @@ Usage: include "uchart.cronjobDoc" (dict "root" $ "appKey" $k "cfg" $cfg)
       "spec" $jobSpec -}}
 {{- $_ := set $spec "jobTemplate" (dict "spec" (dict "template" $tpl)) -}}
 {{- $_ := set $doc "spec" $spec -}}
-{{- include "uchart.applyOverrides" (dict "root" $ctx.root "cfg" $cfg "kind" "CronJob" "doc" (toYaml $doc)) -}}
+{{- include "uchart.finalize" (dict "root" $ctx.root "kind" "CronJob"
+      "logicalName" $ctx.appKey "appKey" $ctx.appKey
+      "doc" (include "uchart.applyOverrides" (dict "root" $ctx.root "cfg" $cfg "kind" "CronJob" "doc" (toYaml $doc)))) -}}
 {{- end -}}
 
 {{/*
@@ -191,5 +195,7 @@ Usage: include "uchart.podDoc" (dict "root" $ "appKey" $k "cfg" $cfg)
 {{- $_ := set $doc "kind" "Pod" -}}
 {{- $_ := set $doc "metadata" (fromYaml (include "uchart.objectMeta" (dict "root" $ctx.root "name" (include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey)) "logicalName" $ctx.appKey "component" $ctx.appKey "annotations" (get $cfg "annotations")))) -}}
 {{- $_ := set $doc "spec" (fromYaml (include "uchart.podSpec" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg "kind" "Pod"))) -}}
-{{- include "uchart.applyOverrides" (dict "root" $ctx.root "cfg" $cfg "kind" "Pod" "doc" (toYaml $doc)) -}}
+{{- include "uchart.finalize" (dict "root" $ctx.root "kind" "Pod"
+      "logicalName" $ctx.appKey "appKey" $ctx.appKey
+      "doc" (include "uchart.applyOverrides" (dict "root" $ctx.root "cfg" $cfg "kind" "Pod" "doc" (toYaml $doc)))) -}}
 {{- end -}}
