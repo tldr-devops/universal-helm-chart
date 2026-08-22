@@ -83,7 +83,23 @@ def find_doc(docs, kind=None, name=None, name_glob=None, labels=None):
 
 def check_fields(doc, fields, errs, where):
     for path, expected in (fields or {}).items():
-        actual = get_path(doc, path)
+        if path.endswith(".@len"):
+            actual = get_path(doc, path[: -len(".@len")])
+            want = int(str(expected).lstrip("@"))
+            if not isinstance(actual, (list, dict, str)) or len(actual) != want:
+                errs.append(f"{where}: field {path} = "
+                            f"{len(actual) if hasattr(actual, '__len__') else None}, want len {want}")
+            continue
+        base, op = path, ""
+        for suffix, name in (("@startsWith", "startsWith"), ("@endsWith", "endsWith")):
+            if path.endswith(suffix):
+                base, op = path[: -len(suffix)], name
+                break
+        actual = get_path(doc, base)
+        if op == "startsWith":
+            if not (isinstance(actual, str) and actual.startswith(str(expected))):
+                errs.append(f"{where}: field {base} = {actual!r}, want starts with {expected!r}")
+            continue
         if isinstance(expected, dict) and isinstance(actual, dict):
             for k, v in expected.items():
                 if actual.get(k) != v:

@@ -1,0 +1,43 @@
+global:
+  allowClusterScopedResources: true
+
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    serviceAccount:
+      automountServiceAccountToken: false
+      annotations:
+        example.com/purpose: api-runtime
+
+rbac:
+  roles:
+    config-reader:
+      rules:
+        - apiGroups: [""]
+          resources: [configmaps]
+          verbs: [get, list, watch]
+          resourceNames: [app-config]
+  roleBindings:
+    api-config-reader:
+      roleRef:
+        ref: config-reader
+      subjects:
+        - serviceAccount:
+            ref: api
+  clusterRoles:
+    node-viewer:
+      rules:
+        - apiGroups: [""]
+          resources: [nodes]
+          verbs: [get, list, watch]
+  clusterRoleBindings:
+    api-node-viewer:
+      roleRef:
+        ref: node-viewer
+      subjects:
+        - serviceAccount:
+            ref: api
+
+serviceAccounts:
+  shared-tools:
+    automountServiceAccountToken: false

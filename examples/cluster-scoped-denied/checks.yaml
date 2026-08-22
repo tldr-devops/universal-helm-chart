@@ -1,0 +1,1 @@
+renderFailureMessage: "rbac.clusterRoles.viewer requires global.allowClusterScopedResources: true"

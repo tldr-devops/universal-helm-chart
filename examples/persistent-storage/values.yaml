@@ -1,0 +1,43 @@
+global:
+  storageClass: standard
+
+apps:
+  db:
+    type: StatefulSet
+    image: postgres:16
+    replicas: 3
+    volumeClaimTemplates:
+      data:
+        size: 50Gi
+        accessMode: ReadWriteOnce
+
+  cache:
+    image: redis:7
+    persistentVolumeClaims:
+      dump:
+        size: 5Gi
+        accessModes: [ReadWriteOnce]
+    volumes:
+      scratch:
+        emptyDir:
+          sizeLimit: 1Gi
+    mounts:
+      dump:
+        path: /dump
+        pvc:
+          ref: dump
+      scratch:
+        path: /scratch
+        volume:
+          ref: scratch
+      shared-logs:
+        path: /var/log/app
+        pvc:
+          ref: logs
+          size: 2Gi
+          accessMode: ReadWriteMany
+
+persistentVolumeClaims:
+  logs:
+    size: 20Gi
+    accessMode: ReadWriteMany

@@ -9,6 +9,7 @@
     "specExtra" (mergeOverwrite
       (fromYaml (include "uchart.pick" (dict "cfg" $cfg
         "fields" (list "replicas" "podManagementPolicy" "updateStrategy" "minReadySeconds" "revisionHistoryLimit"))))
-      (dict "serviceName" (default (include "uchart.resourceName" (dict "root" $ "app" $k "name" "headless")) (get $cfg "serviceName"))))) }}
+      (dict "serviceName" (default (include "uchart.resourceName" (dict "root" $ "app" $k "name" "headless")) (get $cfg "serviceName"))))
+    "volumeClaimTemplates" (fromYamlArray (include "uchart.volumeClaimTemplates" (dict "root" $ "appKey" $k "vct" (get $cfg "volumeClaimTemplates"))))) }}
 {{- end }}
 {{- end }}

@@ -1,0 +1,35 @@
+{{/* PodDisruptionBudgets (plan §34): apps.*.disruptionBudget -> policy/v1. */}}
+
+{{- range $k, $cfg := .Values.apps }}
+{{- $db := get ($cfg | default dict) "disruptionBudget" }}
+{{- if $db }}
+{{- $hasMin := not (empty (get ($db | default dict) "minAvailable")) }}
+{{- $hasMax := not (empty (get ($db | default dict) "maxUnavailable")) }}
+{{- if and $hasMin $hasMax }}
+{{- include "uchart.fail" (dict "msg" (printf "apps.%s: disruptionBudget must set exactly one of minAvailable or maxUnavailable, got both" $k)) }}
+{{- end }}
+{{- if and (not $hasMin) (not $hasMax) }}
+{{- include "uchart.fail" (dict "msg" (printf "apps.%s: disruptionBudget must set exactly one of minAvailable or maxUnavailable, got none" $k)) }}
+{{- end }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" "pdb") }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" "pdb" "component" $k) | nindent 4 }}
+spec:
+  {{- if $hasMin }}
+  minAvailable: {{ get $db "minAvailable" }}
+  {{- else }}
+  maxUnavailable: {{ get $db "maxUnavailable" }}
+  {{- end }}
+  {{- with (get ($db | default dict) "unhealthyPodEvictionPolicy") }}
+  unhealthyPodEvictionPolicy: {{ . }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "uchart.selectorLabels" (dict "root" $ "name" $k) | nindent 6 }}
+{{- end }}
+{{- end }}

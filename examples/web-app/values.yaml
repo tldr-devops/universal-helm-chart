@@ -1,0 +1,74 @@
+global:
+  labels:
+    app.kubernetes.io/part-of: platform
+
+apps:
+  api:
+    replicas: 2
+
+    image: ghcr.io/example/api:1.4
+
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+      metrics:
+        containerPort: 9090
+        servicePort: 9090
+
+    env:
+      LOG_LEVEL: info
+      DB_PASSWORD:
+        secret:
+          name: external-db-creds
+          key: password
+
+    configs:
+      application:
+        data:
+          config.yaml: |
+            server:
+              listen: ":8080"
+
+    mounts:
+      config:
+        path: /etc/app/config.yaml
+        config:
+          ref: application
+          key: config.yaml
+      cache:
+        path: /cache
+        emptyDir: {}
+      data:
+        path: /data
+        pvc:
+          size: 10Gi
+
+    probes:
+      readiness:
+        httpGet: {path: /ready, port: http}
+      liveness:
+        httpGet: {path: /healthz, port: http}
+
+    disruptionBudget:
+      minAvailable: 1
+
+    networkPolicy:
+      defaultDeny: true
+
+    ingress:
+      public:
+        className: nginx
+        hosts:
+          - host: api.example.com
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    ref: default
+                  port: http
+        tls:
+          - secretName: api-tls
+            hosts:
+              - api.example.com

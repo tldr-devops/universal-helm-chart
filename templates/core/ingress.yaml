@@ -1,0 +1,79 @@
+{{/* Ingresses: app-local + root shared (plan §29). networking.k8s.io/v1. */}}
+
+{{- range $k, $cfg := .Values.apps }}
+{{- range $in, $icfg := (get ($cfg | default dict) "ingress" | default dict) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" $in) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $in "component" $k) | nindent 4 }}
+  annotations:
+{{- $anns := mergeOverwrite (mustDeepCopy (get ($.Values.global | default dict) "annotations" | default dict)) (default dict (get $icfg "annotations")) }}
+{{- if $anns }}
+    {{- toYaml $anns | nindent 4 }}
+{{- else }}
+    {}
+{{- end }}
+spec:
+  {{- with (get $icfg "className") }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with (get $icfg "tls") }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+  {{- range $h := (get $icfg "hosts" | default list) }}
+    - host: {{ get $h "host" | quote }}
+      http:
+        paths:
+        {{- range $p := (get $h "paths" | default list) }}
+          - path: {{ default "/" (get $p "path") }}
+            pathType: {{ default "Prefix" (get $p "pathType") }}
+            backend:
+              {{- include "uchart.ingressBackend" (dict "root" $ "appKey" $k "backend" (get $p "backend")) | nindent 14 }}
+        {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}
+
+{{- range $rn, $rcfg := .Values.ingresses }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+  annotations:
+{{- $anns := mergeOverwrite (mustDeepCopy (get ($.Values.global | default dict) "annotations" | default dict)) (default dict (get $rcfg "annotations")) }}
+{{- if $anns }}
+    {{- toYaml $anns | nindent 4 }}
+{{- else }}
+    {}
+{{- end }}
+spec:
+  {{- with (get $rcfg "className") }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with (get $rcfg "tls") }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+  {{- range $h := (get $rcfg "hosts" | default list) }}
+    - host: {{ get $h "host" | quote }}
+      http:
+        paths:
+        {{- range $p := (get $h "paths" | default list) }}
+          - path: {{ default "/" (get $p "path") }}
+            pathType: {{ default "Prefix" (get $p "pathType") }}
+            backend:
+              {{- include "uchart.ingressBackend" (dict "root" $ "appKey" "" "backend" (get $p "backend")) | nindent 14 }}
+        {{- end }}
+  {{- end }}
+{{- end }}

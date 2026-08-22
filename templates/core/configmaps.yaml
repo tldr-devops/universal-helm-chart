@@ -1,0 +1,39 @@
+{{/* ConfigMaps: app-local configs + root shared configMaps (plan §22, §43). */}}
+
+{{- range $k, $cfg := .Values.apps }}
+{{- range $cn, $ccfg := (get ($cfg | default dict) "configs" | default dict) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" $cn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $cn "component" $k) | nindent 4 }}
+data:
+  {{- range $dk, $dv := (get ($ccfg | default dict) "data" | default dict) }}
+  {{ $dk }}: {{ toString $dv | quote }}
+  {{- end }}
+  {{- range $bk, $bv := (get ($ccfg | default dict) "binaryData" | default dict) }}
+  {{ $bk }}: {{ toString $bv | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}
+
+{{- range $rn, $rcfg := .Values.configMaps }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+data:
+  {{- range $dk, $dv := (get ($rcfg | default dict) "data" | default dict) }}
+  {{ $dk }}: {{ toString $dv | quote }}
+  {{- end }}
+  {{- range $bk, $bv := (get ($rcfg | default dict) "binaryData" | default dict) }}
+  {{ $bk }}: {{ toString $bv | quote }}
+  {{- end }}
+{{- end }}

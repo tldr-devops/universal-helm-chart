@@ -1,0 +1,99 @@
+{{/* RBAC (plan §39): roles/roleBindings/clusterRoles/clusterRoleBindings with
+cluster-scoped gating and ServiceAccount subject shorthand. */}}
+
+{{/*
+Expand RBAC subjects: native {kind,name,namespace,apiGroup} entries pass
+through; shorthand {serviceAccount: {ref: <appKey>}} resolves to the app's
+generated ServiceAccount; {serviceAccount: {name: X}} stays literal.
+Usage: include "uchart.rbacSubjects" (dict "root" $ "subjects" $list)
+*/}}
+{{- define "uchart.rbacSubjects" -}}
+{{- $ctx := . -}}
+{{- range $s := ($ctx.subjects | default list) }}
+- {{- if and (kindIs "map" $s) (hasKey $s "serviceAccount") }}
+  {{- $sa := get $s "serviceAccount" -}}
+  {{- $name := "" -}}
+  {{- if hasKey $sa "ref" -}}
+  {{- $name = include "uchart.resourceName" (dict "root" $ctx.root "app" (get $sa "ref")) -}}
+  {{- else -}}
+  {{- $name = get $sa "name" -}}
+  {{- end }}
+  kind: ServiceAccount
+  name: {{ $name }}
+  namespace: {{ default (include "uchart.namespace" $ctx.root) (get $sa "namespace") }}
+{{- else }}
+  {{- toYaml $s | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- range $rn, $rcfg := (.Values.rbac | default dict).roles }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+rules:
+  {{- toYaml (get ($rcfg | default dict) "rules") | nindent 2 }}
+{{- end }}
+
+{{- range $rn, $rcfg := (.Values.rbac | default dict).roleBindings }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+roleRef:
+  {{- /* roleRef.ref shorthand resolves chart-managed Roles */ -}}
+  {{- $rr := get ($rcfg | default dict) "roleRef" }}
+  {{- if hasKey $rr "ref" }}
+  apiGroup: rbac.authorization.k8s.io
+  kind: {{ default "Role" (get $rr "kind") }}
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" (get $rr "ref")) }}
+  {{- else }}
+    {{- toYaml $rr | nindent 2 }}
+  {{- end }}
+subjects:
+  {{- include "uchart.rbacSubjects" (dict "root" $ "subjects" (get ($rcfg | default dict) "subjects")) | nindent 2 }}
+{{- end }}
+
+{{- range $rn, $rcfg := (.Values.rbac | default dict).clusterRoles }}
+{{- include "uchart.requireClusterScope" (dict "root" $ "what" (printf "rbac.clusterRoles.%s" $rn)) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+rules:
+  {{- toYaml (get ($rcfg | default dict) "rules") | nindent 2 }}
+{{- end }}
+
+{{- range $rn, $rcfg := (.Values.rbac | default dict).clusterRoleBindings }}
+{{- include "uchart.requireClusterScope" (dict "root" $ "what" (printf "rbac.clusterRoleBindings.%s" $rn)) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+roleRef:
+  {{- $rr := get ($rcfg | default dict) "roleRef" }}
+  {{- if hasKey $rr "ref" }}
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" (get $rr "ref")) }}
+  {{- else }}
+    {{- toYaml $rr | nindent 2 }}
+  {{- end }}
+subjects:
+  {{- include "uchart.rbacSubjects" (dict "root" $ "subjects" (get ($rcfg | default dict) "subjects")) | nindent 2 }}
+{{- end }}

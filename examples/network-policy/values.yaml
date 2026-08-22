@@ -1,0 +1,41 @@
+apps:
+  frontend:
+    image: nginx:1.27
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: backend
+          ports: [http]
+        - from:
+            - ipBlock:
+                cidr: 10.0.0.0/8
+          ports: [http]
+      egress:
+        - toApp: backend
+          ports: [postgres]
+        - to:
+            - ipBlock:
+                cidr: 0.0.0.0/0
+          ports: [53]
+
+  backend:
+    image: postgres:16
+    ports:
+      postgres: 5432
+    networkPolicies:
+      strict:
+        policyTypes: [Ingress]
+        ingress:
+          - from:
+              - podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: frontend
+
+networkPolicies:
+  deny-all-shared:
+    podSelector: {}
+    policyTypes: [Ingress, Egress]

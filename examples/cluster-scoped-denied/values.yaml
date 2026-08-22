@@ -1,0 +1,7 @@
+rbac:
+  clusterRoles:
+    viewer:
+      rules:
+        - apiGroups: [""]
+          resources: [nodes]
+          verbs: [get, list]

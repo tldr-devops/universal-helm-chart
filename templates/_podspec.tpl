@@ -12,11 +12,11 @@ Returns YAML of the pod spec (containers, scheduling, security, networking).
 {{- $containers := list }}
 {{- if hasKey $cfg "containers" }}
 {{- range $cn, $cc := (get $cfg "containers") }}
-{{- $containers = append $containers (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $cn "cfg" $cc "isInit" false))) }}
+{{- $containers = append $containers (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $cn "cfg" $cc "isInit" false "mounts" (get $cc "mounts")))) }}
 {{- end }}
 {{- else }}
 {{- /* implicit main container named after the app */}}
-{{- $containers = append $containers (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $ctx.appKey "cfg" $cfg "isInit" false))) }}
+{{- $containers = append $containers (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $ctx.appKey "cfg" $cfg "isInit" false "mounts" (get $cfg "mounts")))) }}
 {{- end }}
 containers:
   {{- toYaml $containers | nindent 2 }}
@@ -25,14 +25,25 @@ containers:
 {{- with (get $cfg "initContainers") }}
 {{- $inits := list }}
 {{- range $cn, $cc := . }}
-{{- $inits = append $inits (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $cn "cfg" $cc "isInit" true))) }}
+{{- $inits = append $inits (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $cn "cfg" $cc "isInit" true "mounts" (get $cc "mounts")))) }}
 {{- end }}
 initContainers:
   {{- toYaml $inits | nindent 2 }}
 {{- end }}
 
-{{- /* --- service account --- */ -}}
-{{- with (get $cfg "serviceAccountName") }}
+{{- /* --- unified volumes (canonical + mount-derived) --- */ -}}
+{{- $vols := include "uchart.podVolumes" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg) -}}
+{{- if $vols }}
+volumes:
+  {{- $vols | nindent 2 }}
+{{- end }}
+
+{{- /* --- service account: explicit name wins; app.serviceAccount generates one --- */ -}}
+{{- $saName := get $cfg "serviceAccountName" -}}
+{{- if and (not $saName) (hasKey $cfg "serviceAccount") (not (get (default dict (get $cfg "serviceAccount")) "name")) -}}
+{{- $saName = include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey) -}}
+{{- end -}}
+{{- with $saName }}
 serviceAccountName: {{ . }}
 {{- end -}}
 {{- if hasKey $cfg "automountServiceAccountToken" }}

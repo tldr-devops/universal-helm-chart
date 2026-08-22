@@ -1,0 +1,197 @@
+{{/* NetworkPolicies (plan §36): native app/root policies, defaultDeny
+shorthand, and fromApp/toApp peer shorthand over stable app labels.
+Embedding convention: multi-entry fragments are built flush-left so that
+"- " dash-prefixing plus per-line +2 indent keeps them valid YAML lists. */}}
+
+{{/*
+Translate one peer entry to a flush-left fragment (no leading dash):
+  podSelector:\n  matchLabels:\n    ...
+Native entries pass through via toYaml.
+Usage: include "uchart.npPeerBody" (dict "root" $ "peer" $peer)
+*/}}
+{{- define "uchart.npPeerBody" -}}
+{{- $ctx := . -}}
+{{- $p := default dict $ctx.peer -}}
+{{- $appRef := "" -}}
+{{- if hasKey $p "fromApp" -}}{{- $appRef = toString (get $p "fromApp") -}}
+{{- else if hasKey $p "toApp" -}}{{- $appRef = toString (get $p "toApp") -}}{{- end -}}
+{{- if ne $appRef "" }}
+podSelector:
+  matchLabels:
+    {{- include "uchart.selectorLabels" (dict "root" $ctx.root "name" $appRef) | nindent 4 }}
+{{- else if not (empty $p) }}
+{{ toYaml $p }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Translate a peers list into flush-left "- item" entries.
+Usage: include "uchart.npPeersList" (dict "root" $ "peers" $list)
+*/}}
+{{- define "uchart.npPeersList" -}}
+{{- $ctx := . -}}
+{{- range $p := ($ctx.peers | default list) -}}
+{{- $body := include "uchart.npPeerBody" (dict "root" $ctx.root "peer" $p) -}}
+{{- if $body -}}
+{{ printf "- %s\n" (replace "\n" "\n  " (trim $body)) }}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Translate ports list (names or numbers) into flush-left "- port" entries.
+Usage: include "uchart.npPortsList" (dict "ports" $list)
+*/}}
+{{- define "uchart.npPortsList" -}}
+{{- range $p := (.ports | default list) }}
+- port: {{ $p }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Render ONE rule body (flush-left, zero-indent sequences) for dash-prefix
+embedding. Native {from|to:[...]} and shorthand peer forms are unified.
+Usage: include "uchart.npRuleBody" (dict "root" $ "rule" $rule
+       "direction" "ingress")
+*/}}
+{{- define "uchart.npRuleBody" -}}
+{{- $ctx := . -}}
+{{- $r := default dict $ctx.rule -}}
+{{- $key := ternary "from" "to" (eq $ctx.direction "ingress") -}}
+{{- $peers := get $r $key -}}
+{{- if empty $peers -}}{{- $peers = list $r -}}{{- end }}
+from:
+{{ include "uchart.npPeersList" (dict "root" $ctx.root "peers" $peers) }}
+{{- with (get $r "ports") }}
+ports:
+{{ include "uchart.npPortsList" (dict "ports" .) }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Build the spec for an app-level shorthand NetworkPolicy
+(networkPolicy.{defaultDeny,ingress,egress}).
+Usage: include "uchart.npShorthandSpec" (dict "root" $ "appKey" $k
+       "np" $networkPolicyCfg)
+*/}}
+{{- define "uchart.npShorthandSpec" -}}
+{{- $ctx := . -}}
+{{- $np := default dict $ctx.np -}}
+{{- $deny := get $np "defaultDeny" -}}
+{{- $ingressRules := get $np "ingress" -}}
+{{- $egressRules := get $np "egress" -}}
+podSelector:
+  matchLabels:
+    {{- include "uchart.selectorLabels" (dict "root" $ctx.root "name" $ctx.appKey) | nindent 4 }}
+policyTypes:
+{{- if or $deny (not (empty $ingressRules)) }}
+- Ingress
+{{- end }}
+{{- if or $deny (not (empty $egressRules)) }}
+- Egress
+{{- end }}
+{{- if or $deny (not (empty $ingressRules)) }}
+ingress:
+{{- if empty $ingressRules }}
+  []
+{{- else }}
+{{- range $rule := $ingressRules }}
+{{ printf "- %s" (replace "\n" "\n  " (trim (include "uchart.npRuleBody" (dict "root" $ctx.root "rule" $rule "direction" "ingress")))) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if or $deny (not (empty $egressRules)) }}
+egress:
+{{- if empty $egressRules }}
+  []
+{{- else }}
+{{- range $rule := $egressRules }}
+{{ printf "- %s" (replace "\n" "\n  " (trim (include "uchart.npRuleBody" (dict "root" $ctx.root "rule" $rule "direction" "egress")))) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* --- per-app policies --- */}}
+{{- range $k, $cfg := .Values.apps }}
+{{- $c := default dict $cfg }}
+
+{{- /* shorthand: networkPolicy.{defaultDeny,ingress,egress} */ -}}
+{{- if hasKey $c "networkPolicy" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" "policy") }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" "policy" "component" $k) | nindent 4 }}
+spec:
+  {{- include "uchart.npShorthandSpec" (dict "root" $ "appKey" $k "np" (get $c "networkPolicy")) | nindent 2 }}
+{{- end }}
+
+{{- /* native explicit policies */ -}}
+{{- range $pn, $pcfg := (get $c "networkPolicies" | default dict) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" $pn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $pn "component" $k) | nindent 4 }}
+spec:
+  podSelector:
+{{- $ps := default dict (get ($pcfg | default dict) "podSelector") }}
+{{- if $ps }}
+    {{- toYaml $ps | nindent 4 }}
+{{- else }}
+    matchLabels:
+      {{- include "uchart.selectorLabels" (dict "root" $ "name" $k) | nindent 6 }}
+{{- end }}
+  {{- with (get ($pcfg | default dict) "policyTypes") }}
+  policyTypes:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with (get ($pcfg | default dict) "ingress") }}
+  ingress:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with (get ($pcfg | default dict) "egress") }}
+  egress:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}
+
+{{/* --- root shared policies --- */}}
+{{- range $rn, $rcfg := .Values.networkPolicies }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+{{- $ps := default dict (get ($rcfg | default dict) "podSelector") }}
+{{- if $ps }}
+  podSelector:
+    {{- toYaml $ps | nindent 4 }}
+{{- else }}
+  podSelector: {}
+{{- end }}
+  {{- with (get ($rcfg | default dict) "policyTypes") }}
+  policyTypes:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with (get ($rcfg | default dict) "ingress") }}
+  ingress:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with (get ($rcfg | default dict) "egress") }}
+  egress:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

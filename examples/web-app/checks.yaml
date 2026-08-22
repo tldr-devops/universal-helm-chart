@@ -1,0 +1,72 @@
+expect:
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.name: external-db-creds
+      spec.template.metadata.annotations.checksum/config.@len: 64
+      spec.template.spec.volumes.0.name: cache
+      spec.template.spec.volumes.1.name: config
+      spec.template.spec.volumes.1.configMap.name: demo-api-application
+      spec.template.spec.volumes.1.configMap.items.0.key: config.yaml
+      spec.template.spec.volumes.2.name: data
+      spec.template.spec.volumes.2.persistentVolumeClaim.claimName: demo-api-data
+      # volumeMounts sorted by logical mount name: cache, config, data
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /cache
+      spec.template.spec.containers.0.volumeMounts.0.readOnly: false
+      spec.template.spec.containers.0.volumeMounts.1.mountPath: /etc/app/config.yaml
+      spec.template.spec.containers.0.volumeMounts.1.readOnly: true
+      spec.template.spec.containers.0.volumeMounts.1.subPath: config.yaml
+      spec.template.spec.containers.0.volumeMounts.2.mountPath: /data
+      spec.template.spec.containers.0.volumeMounts.2.readOnly: false
+
+  - kind: Service
+    name: demo-api
+    fields:
+      spec.type: ClusterIP
+      spec.ports.0.name: http
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+      spec.ports.1.port: 9090
+    labels:
+      app.kubernetes.io/component: api
+
+  - kind: ConfigMap
+    name: demo-api-application
+
+  - kind: PersistentVolumeClaim
+    name: demo-api-data
+    fields:
+      spec.resources.requests.storage: 10Gi
+
+  - kind: Ingress
+    name: demo-api-public
+    fields:
+      spec.ingressClassName: nginx
+      spec.rules.0.host: api.example.com
+      spec.rules.0.http.paths.0.backend.service.name: demo-api
+      spec.rules.0.http.paths.0.backend.service.port.name: http
+      spec.tls.0.secretName: api-tls
+
+  - kind: PodDisruptionBudget
+    name: demo-api-pdb
+    fields:
+      spec.minAvailable: 1
+
+  - kind: NetworkPolicy
+    name: demo-api-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+      spec.ingress.@len: 0
+      spec.egress.@len: 0
+
+count:
+  Deployment: 1
+  Service: 1
+  ConfigMap: 1
+  PersistentVolumeClaim: 1
+  Ingress: 1
+  PodDisruptionBudget: 1
+  NetworkPolicy: 1
+security: true

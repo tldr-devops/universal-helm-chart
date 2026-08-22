@@ -1,0 +1,29 @@
+expect:
+  - kind: NetworkPolicy
+    name: demo-frontend-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: backend
+      spec.ingress.0.ports.0.port: http
+      spec.ingress.1.from.0.ipBlock.cidr: 10.0.0.0/8
+      spec.egress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: backend
+      spec.egress.0.ports.0.port: postgres
+      spec.egress.1.ports.0.port: 53
+
+  - kind: NetworkPolicy
+    name: demo-backend-strict
+    fields:
+      spec.podSelector.matchLabels.app.kubernetes.io/name: backend
+      spec.policyTypes.0: Ingress
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: frontend
+
+  - kind: NetworkPolicy
+    name: demo-deny-all-shared
+    fields:
+      spec.podSelector: {}
+      spec.policyTypes.1: Egress
+
+count:
+  Service: 1
+  NetworkPolicy: 3

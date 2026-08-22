@@ -223,5 +223,12 @@ Mounts/volumeMounts are injected by the caller (phase 2).
 
 {{- /* lifecycle */ -}}
 {{- with (get $cfg "lifecycle") -}}{{- $_ := set $out "lifecycle" . -}}{{- end -}}
+
+{{- /* unified mounts -> volumeMounts */ -}}
+{{- $mounts := get $ctx "mounts" -}}
+{{- if $mounts -}}
+{{- $vm := include "uchart.volumeMounts" (dict "root" $ctx.root "appKey" $ctx.appKey "mounts" $mounts) -}}
+{{- if $vm -}}{{- $_ := set $out "volumeMounts" (fromYamlArray $vm) -}}{{- end -}}
+{{- end -}}
 {{- toYaml $out -}}
 {{- end -}}

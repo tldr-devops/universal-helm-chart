@@ -1,0 +1,46 @@
+{{/* PersistentVolumeClaims: root shared, app-local, implicit from mounts
+(plan §21, §43). */}}
+
+{{- /* collect implicit PVCs created by mounts shorthand for one app */ -}}
+{{- define "uchart.collectImplicitPvcs" -}}
+{{- $ctx := . -}}
+{{- $cfg := default dict $ctx.cfg -}}
+{{- $out := dict -}}
+{{- $mountSets := list -}}
+{{- if not (hasKey $cfg "containers") -}}
+{{- $mountSets = append $mountSets (get $cfg "mounts") -}}
+{{- else -}}
+{{- range $cn, $cc := (get $cfg "containers") -}}
+{{- $mountSets = append $mountSets (get ($cc | default dict) "mounts") -}}
+{{- end -}}
+{{- end -}}
+{{- range $ms := $mountSets -}}
+{{- range $mn, $m := ($ms | default dict) -}}
+{{- if hasKey ($m | default dict) "pvc" -}}
+{{- $pspec := get $m "pvc" -}}
+{{- if and (hasKey $pspec "size") (not (hasKey $pspec "ref")) (not (hasKey $pspec "name")) -}}
+{{- $_ := set $out $mn $pspec -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+
+{{- range $rn, $rcfg := .Values.persistentVolumeClaims }}
+---
+{{ include "uchart.pvcDoc" (dict "root" $ "name" (include "uchart.resourceName" (dict "root" $ "name" $rn)) "logicalName" $rn "pvc" $rcfg) }}
+{{- end }}
+
+{{- range $k, $cfg := .Values.apps }}
+{{- $c := default dict $cfg }}
+{{- range $pn, $pcfg := (get $c "persistentVolumeClaims" | default dict) }}
+---
+{{ include "uchart.pvcDoc" (dict "root" $ "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" $pn)) "logicalName" $pn "pvc" $pcfg) }}
+{{- end }}
+{{- $implicits := include "uchart.collectImplicitPvcs" (dict "root" $ "appKey" $k "cfg" $c) | fromYaml }}
+{{- range $pn, $pcfg := $implicits }}
+---
+{{ include "uchart.pvcDoc" (dict "root" $ "name" (include "uchart.resourceName" (dict "root" $ "app" $k "name" $pn)) "logicalName" $pn "pvc" $pcfg) }}
+{{- end }}
+{{- end }}

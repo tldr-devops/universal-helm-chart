@@ -121,14 +121,35 @@ the first template action, otherwise the separator glues to the document.
 {{- $_ := set $doc "metadata" (fromYaml (include "uchart.objectMeta" (dict "root" $ctx.root "name" (include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey)) "logicalName" $ctx.appKey "component" $ctx.appKey "annotations" (get $cfg "annotations")))) -}}
 {{- $merged := dict -}}
 {{- $_ := set $merged "selector" (dict "matchLabels" (fromYaml (include "uchart.selectorLabels" (dict "root" $ctx.root "name" $ctx.appKey)))) -}}
-{{- $tplMeta := dict "metadata" (fromYaml (include "uchart.podTemplateMeta" (dict "root" $ctx.root "logicalName" $ctx.appKey "annotations" (get $cfg "podAnnotations")))) -}}
+{{- $anns := mustDeepCopy (default dict (get $cfg "podAnnotations")) -}}
+{{- $ck := include "uchart.configChecksum" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg) -}}
+{{- if $ck }}{{- $_ := set $anns "checksum/config" $ck }}{{- end -}}
+{{- $tplMeta := dict "metadata" (fromYaml (include "uchart.podTemplateMeta" (dict "root" $ctx.root "logicalName" $ctx.appKey "annotations" $anns))) -}}
 {{- $podSpec := fromYaml (include "uchart.podSpec" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg "kind" $ctx.kind)) -}}
 {{- $podSpec = mergeOverwrite $podSpec ($ctx.podSpecExtra | default dict) -}}
 {{- $_ := set $tplMeta "spec" $podSpec -}}
 {{- $_ := set $merged "template" $tplMeta -}}
 {{- $finalSpec := mergeOverwrite $merged (mustDeepCopy ($ctx.specExtra | default dict)) -}}
+{{- with (get $ctx "volumeClaimTemplates") -}}
+{{- if not (empty .) -}}{{- $_ := set $finalSpec "volumeClaimTemplates" . -}}{{- end -}}
+{{- end -}}
 {{- $_ := set $doc "spec" $finalSpec -}}
 {{- include "uchart.applyOverrides" (dict "root" $ctx.root "cfg" $cfg "kind" $ctx.kind "doc" (toYaml $doc)) -}}
+{{- end -}}
+
+{{/*
+Render StatefulSet volumeClaimTemplates from shorthand map (plan 8/21).
+Usage: include "uchart.volumeClaimTemplates" (dict "root" $ "appKey" $k
+       "vct" $volumeClaimTemplatesCfg)
+*/}}
+{{- define "uchart.volumeClaimTemplates" -}}
+{{- $ctx := . -}}
+{{- range $vn, $vcfg := ($ctx.vct | default dict) }}
+- metadata:
+    name: {{ $vn }}
+  spec:
+    {{- include "uchart.pvcSpec" (dict "root" $ctx.root "logicalName" $vn "pvc" $vcfg) | nindent 4 }}
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -147,8 +168,11 @@ Usage: include "uchart.cronjobDoc" (dict "root" $ "appKey" $k "cfg" $cfg)
 {{- $podSpec := fromYaml (include "uchart.podSpec" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg "kind" "Job")) -}}
 {{- $jobExtras := fromYaml (include "uchart.pick" (dict "cfg" $cfg "fields" (list "backoffLimit" "completions" "parallelism" "completionMode" "ttlSecondsAfterFinished" "activeDeadlineSeconds" "suspend"))) -}}
 {{- $jobSpec := mergeOverwrite $podSpec $jobExtras -}}
+{{- $anns := mustDeepCopy (default dict (get $cfg "podAnnotations")) -}}
+{{- $ck := include "uchart.configChecksum" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg) -}}
+{{- if $ck }}{{- $_ := set $anns "checksum/config" $ck }}{{- end -}}
 {{- $tpl := dict
-      "metadata" (fromYaml (include "uchart.podTemplateMeta" (dict "root" $ctx.root "logicalName" $ctx.appKey "annotations" (get $cfg "podAnnotations"))))
+      "metadata" (fromYaml (include "uchart.podTemplateMeta" (dict "root" $ctx.root "logicalName" $ctx.appKey "annotations" $anns)))
       "spec" $jobSpec -}}
 {{- $_ := set $spec "jobTemplate" (dict "spec" (dict "template" $tpl)) -}}
 {{- $_ := set $doc "spec" $spec -}}

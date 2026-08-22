@@ -1,0 +1,32 @@
+expect:
+  - kind: StatefulSet
+    name: demo-db
+    fields:
+      spec.serviceName: demo-db-headless
+      spec.volumeClaimTemplates.0.metadata.name: data
+      spec.volumeClaimTemplates.0.spec.resources.requests.storage: 50Gi
+      spec.volumeClaimTemplates.0.spec.accessModes.0: ReadWriteOnce
+
+  - kind: PersistentVolumeClaim
+    name: demo-cache-dump
+    fields:
+      spec.storageClassName: standard
+      spec.resources.requests.storage: 5Gi
+
+  - kind: PersistentVolumeClaim
+    name: demo-logs
+    fields:
+      spec.accessModes.0: ReadWriteMany
+      spec.resources.requests.storage: 20Gi
+
+  - kind: Service
+    name: demo-db-headless
+    fields:
+      spec.clusterIP: None
+      spec.publishNotReadyAddresses: true
+
+count:
+  StatefulSet: 1
+  Deployment: 1
+  PersistentVolumeClaim: 2
+  Service: 1

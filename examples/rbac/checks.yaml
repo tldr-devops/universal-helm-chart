@@ -1,0 +1,40 @@
+expect:
+  - kind: ServiceAccount
+    name: demo-api
+    fields:
+      automountServiceAccountToken: false
+  - kind: ServiceAccount
+    name: demo-shared-tools
+    fields:
+      automountServiceAccountToken: false
+  - kind: Role
+    name: demo-config-reader
+    fields:
+      rules.0.resources.0: configmaps
+      rules.0.verbs.2: watch
+  - kind: RoleBinding
+    name: demo-api-config-reader
+    fields:
+      roleRef.kind: Role
+      roleRef.name: demo-config-reader
+      roleRef.apiGroup: rbac.authorization.k8s.io
+      subjects.0.kind: ServiceAccount
+      subjects.0.name: demo-api
+      subjects.0.namespace: demo-ns
+  - kind: ClusterRole
+    name: demo-node-viewer
+    fields:
+      rules.0.resources.0: nodes
+  - kind: ClusterRoleBinding
+    name: demo-api-node-viewer
+    fields:
+      roleRef.kind: ClusterRole
+      roleRef.name: demo-node-viewer
+      subjects.0.name: demo-api
+
+count:
+  ServiceAccount: 2
+  Role: 1
+  RoleBinding: 1
+  ClusterRole: 1
+  ClusterRoleBinding: 1
