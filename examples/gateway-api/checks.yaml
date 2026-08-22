@@ -1,0 +1,52 @@
+expect:
+  - kind: HTTPRoute
+    name: demo-api-public
+    fields:
+      spec.parentRefs.0.name: public
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: api.example.com
+      spec.rules.0.backendRefs.0.name: demo-api
+      spec.rules.0.backendRefs.0.port: 80
+
+  - kind: HTTPRoute
+    name: demo-api-internal
+    fields:
+      spec.rules.0.matches.0.path.type: PathPrefix
+      spec.rules.0.filters.0.type: RequestHeaderModifier
+      spec.rules.0.backendRefs.0.name: demo-api
+      spec.rules.0.backendRefs.0.port: 80
+      spec.rules.0.backendRefs.0.weight: 100
+
+  - kind: GRPCRoute
+    name: demo-api-grpc-gw
+    fields:
+      spec.hostnames.0: grpc.example.com
+      spec.rules.0.backendRefs.0.name: demo-api
+      spec.rules.0.backendRefs.0.port: 9090
+
+  - kind: TCPRoute
+    name: demo-api-database
+    fields:
+      spec.rules.0.backendRefs.0.name: demo-db-svc
+      spec.rules.0.backendRefs.0.port: 5432
+
+  - kind: UDPRoute
+    name: demo-api-syslog
+    fields:
+      spec.rules.0.backendRefs.0.name: external-collector
+      spec.rules.0.backendRefs.0.port: 514
+
+  - kind: TLSRoute
+    name: demo-api-passthrough
+    fields:
+      spec.hostnames.0: tls.example.com
+      spec.rules.0.backendRefs.0.name: demo-api
+      spec.rules.0.backendRefs.0.port: 80
+
+count:
+  HTTPRoute: 2
+  GRPCRoute: 1
+  TCPRoute: 1
+  UDPRoute: 1
+  TLSRoute: 1

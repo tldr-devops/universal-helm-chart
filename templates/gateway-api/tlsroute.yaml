@@ -1,0 +1,8 @@
+{{/* TlsRoute: apps.*.routes.tls.<name> -> gateway.networking.k8s.io/v1alpha2 */}}
+{{- range $k, $cfg := .Values.apps }}
+{{- range $rn, $rcfg := (get (get ($cfg | default dict) "routes" | default dict) "tls" | default dict) }}
+---
+{{ include "uchart.routeDoc" (dict "root" $ "appKey" $k "apiVersion" "gateway.networking.k8s.io/v1alpha2"
+    "kindName" "TLSRoute" "routeName" $rn "cfg" $rcfg) }}
+{{- end }}
+{{- end }}

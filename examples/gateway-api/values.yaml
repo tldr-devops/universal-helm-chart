@@ -1,0 +1,95 @@
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+      grpc:
+        containerPort: 9090
+        servicePort: 9090
+
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: public
+              namespace: gateway-system
+              sectionName: https
+          hostnames:
+            - api.example.com
+          port: http
+        internal:
+          parentRefs:
+            - name: internal
+              namespace: gateway-system
+          hostnames:
+            - api.internal.example.com
+          rules:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /api
+              filters:
+                - type: RequestHeaderModifier
+                  requestHeaderModifier:
+                    add:
+                      - name: X-Internal
+                        value: "true"
+              backendRefs:
+                - service:
+                    ref: default
+                  port: http
+                  weight: 100
+
+      grpc:
+        grpc-gw:
+          parentRefs:
+            - name: public
+              namespace: gateway-system
+              sectionName: grpc
+          hostnames:
+            - grpc.example.com
+          port: grpc
+
+      tcp:
+        database:
+          parentRefs:
+            - name: tcp-gw
+              sectionName: pg
+          rules:
+            - backendRefs:
+                - service:
+                    ref: db-svc
+                  port: 5432
+
+      udp:
+        syslog:
+          parentRefs:
+            - name: udp-gw
+          rules:
+            - backendRefs:
+                - name: external-collector
+                  port: 514
+
+      tls:
+        passthrough:
+          parentRefs:
+            - name: tls-gw
+          hostnames:
+            - tls.example.com
+          rules:
+            - backendRefs:
+                - service:
+                    ref: default
+                  port: http
+
+services:
+  db-svc:
+    selector:
+      app.kubernetes.io/name: db
+      app.kubernetes.io/instance: demo
+    ports:
+      postgres:
+        port: 5432
+        targetPort: 5432
