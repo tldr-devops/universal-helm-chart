@@ -1,0 +1,27 @@
+expect:
+  - kind: CronJob
+    name: demo-cleanup
+    fields:
+      spec.schedule: "0 3 * * *"
+      spec.timeZone: Europe/Warsaw
+      spec.concurrencyPolicy: Forbid
+      spec.startingDeadlineSeconds: 300
+      spec.suspend: false
+      spec.successfulJobsHistoryLimit: 3
+      spec.failedJobsHistoryLimit: 1
+      spec.jobTemplate.spec.template.spec.restartPolicy: Never
+
+  - kind: CronJob
+    name: demo-report
+    fields:
+      spec.schedule: "30 6 1 * *"
+      spec.concurrencyPolicy: Replace
+      # app-level Job fields land inside jobTemplate.spec
+      spec.jobTemplate.spec.backoffLimit: 2
+      spec.jobTemplate.spec.ttlSecondsAfterFinished: 86400
+      spec.jobTemplate.spec.activeDeadlineSeconds: 3600
+      spec.jobTemplate.spec.template.spec.containers.0.command.1: --monthly
+
+count:
+  CronJob: 2
+security: true

@@ -1,0 +1,27 @@
+expect:
+  - kind: Job
+    name: demo-migrate
+    fields:
+      spec.backoffLimit: 4
+      spec.completions: 1
+      spec.parallelism: 1
+      spec.ttlSecondsAfterFinished: 3600
+      spec.activeDeadlineSeconds: 900
+      spec.template.spec.restartPolicy: Never
+      spec.template.spec.containers.0.command.0: /app/migrate
+      spec.template.spec.containers.0.env.0.valueFrom.configMapKeyRef.name: demo-migrate-target
+
+  - kind: Job
+    name: demo-index-rebuild
+    fields:
+      spec.completions: 4
+      spec.parallelism: 2
+      spec.completionMode: Indexed
+      spec.backoffLimitPerIndex: 1
+      spec.maxFailedIndexes: 2
+      spec.template.spec.initContainers.0.name: wait-db
+
+count:
+  Job: 2
+  ConfigMap: 1
+security: true

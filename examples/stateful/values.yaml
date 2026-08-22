@@ -1,0 +1,36 @@
+apps:
+  postgres:
+    type: StatefulSet
+    replicas: 3
+    # serviceName omitted -> defaults to <release>-<app>-headless, auto-created
+    podManagementPolicy: Parallel
+    updateStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        partition: 0
+    minReadySeconds: 5
+    revisionHistoryLimit: 3
+    image: postgres:16
+    ports:
+      postgres: 5432
+    env:
+      POSTGRES_PASSWORD:
+        secret:
+          name: pg-credentials
+          key: password
+    volumeClaimTemplates:
+      data:
+        size: 50Gi
+        accessMode: ReadWriteOnce
+      wal:
+        size: 10Gi
+        storageClass: fast
+    disruptionBudget:
+      maxUnavailable: 1
+
+  pgbouncer:
+    image: edoburu/pgbouncer:1.23
+    ports:
+      http:
+        containerPort: 6432
+        servicePort: 6432

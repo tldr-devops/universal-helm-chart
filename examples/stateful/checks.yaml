@@ -1,0 +1,34 @@
+expect:
+  - kind: StatefulSet
+    name: demo-postgres
+    fields:
+      spec.replicas: 3
+      spec.serviceName: demo-postgres-headless
+      spec.podManagementPolicy: Parallel
+      spec.updateStrategy.type: RollingUpdate
+      spec.updateStrategy.rollingUpdate.partition: 0
+      spec.minReadySeconds: 5
+      spec.revisionHistoryLimit: 3
+      spec.volumeClaimTemplates.0.metadata.name: data
+      spec.volumeClaimTemplates.0.spec.resources.requests.storage: 50Gi
+      spec.volumeClaimTemplates.0.spec.accessModes.0: ReadWriteOnce
+      spec.volumeClaimTemplates.1.metadata.name: wal
+      spec.volumeClaimTemplates.1.spec.storageClassName: fast
+      spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.name: pg-credentials
+
+  # generated headless service exists because serviceName was not overridden
+  - kind: Service
+    name: demo-postgres-headless
+    fields:
+      spec.clusterIP: None
+      spec.publishNotReadyAddresses: true
+
+  - kind: PodDisruptionBudget
+    name: demo-postgres-pdb
+    fields:
+      spec.maxUnavailable: 1
+
+count:
+  StatefulSet: 1
+  Deployment: 1
+  Service: 2

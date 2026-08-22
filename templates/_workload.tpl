@@ -166,17 +166,17 @@ Usage: include "uchart.cronjobDoc" (dict "root" $ "appKey" $k "cfg" $cfg)
 {{- $_ := set $doc "kind" "CronJob" -}}
 {{- $_ := set $doc "metadata" (fromYaml (include "uchart.objectMeta" (dict "root" $ctx.root "name" (include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey)) "logicalName" $ctx.appKey "component" $ctx.appKey "annotations" (get $cfg "annotations")))) -}}
 {{- $spec := fromYaml (include "uchart.pick" (dict "cfg" $cfg "fields" (list "schedule" "timeZone" "concurrencyPolicy" "startingDeadlineSeconds" "suspend" "successfulJobsHistoryLimit" "failedJobsHistoryLimit"))) -}}
-{{- /* jobTemplate: pod template + embedded Job fields */ -}}
+{{- /* jobTemplate: embedded Job fields (sibling of template) + pod template */ -}}
 {{- $podSpec := fromYaml (include "uchart.podSpec" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg "kind" "Job")) -}}
-{{- $jobExtras := fromYaml (include "uchart.pick" (dict "cfg" $cfg "fields" (list "backoffLimit" "completions" "parallelism" "completionMode" "ttlSecondsAfterFinished" "activeDeadlineSeconds" "suspend"))) -}}
-{{- $jobSpec := mergeOverwrite $podSpec $jobExtras -}}
+{{- $jspec := fromYaml (include "uchart.pick" (dict "cfg" $cfg "fields" (list "backoffLimit" "completions" "parallelism" "completionMode" "ttlSecondsAfterFinished" "activeDeadlineSeconds"))) -}}
 {{- $anns := mustDeepCopy (default dict (get $cfg "podAnnotations")) -}}
 {{- $ck := include "uchart.configChecksum" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg) -}}
 {{- if $ck }}{{- $_ := set $anns "checksum/config" $ck }}{{- end -}}
 {{- $tpl := dict
       "metadata" (fromYaml (include "uchart.podTemplateMeta" (dict "root" $ctx.root "logicalName" $ctx.appKey "annotations" $anns)))
-      "spec" $jobSpec -}}
-{{- $_ := set $spec "jobTemplate" (dict "spec" (dict "template" $tpl)) -}}
+      "spec" $podSpec -}}
+{{- $_ := set $jspec "template" $tpl -}}
+{{- $_ := set $spec "jobTemplate" (dict "spec" $jspec) -}}
 {{- $_ := set $doc "spec" $spec -}}
 {{- include "uchart.finalize" (dict "root" $ctx.root "kind" "CronJob"
       "logicalName" $ctx.appKey "appKey" $ctx.appKey

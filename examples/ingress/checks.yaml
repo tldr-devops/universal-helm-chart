@@ -1,0 +1,41 @@
+expect:
+  # explicit multiple Services over one workload
+  - kind: Service
+    name: demo-api-main
+    fields:
+      spec.type: ClusterIP
+      spec.ports.0.name: http
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+      spec.ports.1.port: 443
+
+  - kind: Service
+    name: demo-api-metrics
+    fields:
+      spec.clusterIP: None
+      spec.ports.0.targetPort: metrics
+
+  - kind: Ingress
+    name: demo-api-public
+    fields:
+      spec.ingressClassName: nginx
+      metadata.annotations.nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      spec.rules.0.host: app.example.com
+      spec.rules.0.http.paths.0.backend.service.name: demo-api-main
+      spec.rules.0.http.paths.0.backend.service.port.name: http
+      spec.rules.0.http.paths.1.pathType: Exact
+      spec.rules.0.http.paths.1.backend.service.name: demo-api-metrics
+      spec.rules.0.http.paths.1.backend.service.port.name: metrics
+      spec.tls.0.secretName: app-example-tls
+
+  # single-port automatic service -> ingress backend port inferred by name
+  - kind: Ingress
+    name: demo-admin-internal
+    fields:
+      spec.ingressClassName: nginx-internal
+      spec.rules.0.http.paths.0.backend.service.name: demo-admin
+      spec.rules.0.http.paths.0.backend.service.port.name: http
+
+count:
+  Ingress: 2
+  Service: 3

@@ -1,0 +1,25 @@
+apps:
+  cleanup:
+    type: CronJob
+    schedule: "0 3 * * *"
+    timeZone: Europe/Warsaw
+    concurrencyPolicy: Forbid
+    startingDeadlineSeconds: 300
+    suspend: false
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 1
+    image: ghcr.io/example/api:1.4
+    command: [/app/cleanup]
+
+  report:
+    type: CronJob
+    schedule: "30 6 1 * *"
+    concurrencyPolicy: Replace
+    successfulJobsHistoryLimit: 1
+    failedJobsHistoryLimit: 3
+    # Job-level fields land in jobTemplate.spec
+    backoffLimit: 2
+    ttlSecondsAfterFinished: 86400
+    activeDeadlineSeconds: 3600
+    image: ghcr.io/example/api:1.4
+    command: [/app/report, --monthly]
