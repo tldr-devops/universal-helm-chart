@@ -1,0 +1,28 @@
+{{/* cert-manager Issuers / ClusterIssuers (plan §40).
+ClusterIssuers require global.allowClusterScopedResources: true. */}}
+
+{{- range $rn, $rcfg := .Values.issuers }}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+  {{- toYaml (get ($rcfg | default dict) "spec") | nindent 2 }}
+{{- end }}
+
+{{- range $rn, $rcfg := .Values.clusterIssuers }}
+{{- include "uchart.requireClusterScope" (dict "root" $ "what" (printf "clusterIssuers.%s" $rn)) }}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+  {{- toYaml (get ($rcfg | default dict) "spec") | nindent 2 }}
+{{- end }}

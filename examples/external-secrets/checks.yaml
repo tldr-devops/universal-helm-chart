@@ -1,0 +1,62 @@
+expect:
+  # ExternalSecret generated from app-local secrets.database
+  - kind: ExternalSecret
+    name: demo-api-database
+    fields:
+      spec.refreshInterval: 1h
+      spec.secretStoreRef.name: production
+      spec.secretStoreRef.kind: ClusterSecretStore
+      spec.target.name: demo-api-database
+      spec.data.0.secretKey: password
+      spec.data.0.remoteRef.key: production/database
+      spec.data.0.remoteRef.property: password
+
+  - kind: ExternalSecret
+    name: demo-shared-api-key
+    fields:
+      spec.refreshInterval: 15m
+      spec.data.0.secretKey: key
+
+  - kind: SecretStore
+    name: demo-vault-inline
+    fields:
+      spec.provider.vault.server: https://vault.example.com
+
+  - kind: SealedSecret
+    name: demo-api-api-token
+    fields:
+      spec.encryptedData.token.@len: 167
+
+  - kind: SealedSecret
+    name: demo-api-api-tls-bundle
+
+  - kind: Certificate
+    name: demo-api-web
+    fields:
+      spec.secretName: api-web-tls
+      spec.dnsNames.0: api.example.com
+      spec.issuerRef.name: letsencrypt
+      spec.issuerRef.kind: ClusterIssuer
+
+  - kind: Issuer
+    name: demo-selfsigned
+    fields:
+      spec.selfSigned: {}
+
+  - kind: Deployment
+    name: demo-api
+    fields:
+      # secret refs resolve to the chart-managed logical names
+      spec.template.spec.containers.0.env.0.name: API_TOKEN
+      spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.name: demo-api-api-token
+      spec.template.spec.containers.0.env.1.name: DATABASE_PASSWORD
+      spec.template.spec.containers.0.env.1.valueFrom.secretKeyRef.name: demo-api-database
+      spec.template.spec.volumes.0.secret.secretName: demo-api-api-tls-bundle
+
+count:
+  ExternalSecret: 2
+  SealedSecret: 2
+  SecretStore: 1
+  Certificate: 1
+  Issuer: 1
+security: true

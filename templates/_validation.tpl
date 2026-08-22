@@ -155,6 +155,16 @@ include "uchart.validateApp" (dict "root" $ "appKey" $k "cfg" $cfg "kind" $type)
   {{- end -}}
 {{- end -}}
 
+{{- /* secret outcomes: exactly one known provider per logical secret */ -}}
+{{- range $sn, $sc := (get $cfg "secrets" | default dict) }}
+  {{- $providers := list "externalSecret" "sealedSecret" -}}
+  {{- $found := 0 -}}
+  {{- range $pr := $providers -}}{{- if hasKey ($sc | default dict) $pr -}}{{- $found = add $found 1 -}}{{- end -}}{{- end -}}
+  {{- if ne $found 1 -}}
+    {{- include "uchart.fail" (dict "msg" (printf "apps.%s: secrets.%s must declare exactly one known provider among externalSecret, sealedSecret" $ctx.appKey $sn)) -}}
+  {{- end -}}
+{{- end }}
+
 {{- /* CronJob requires schedule */ -}}
 {{- if eq $ctx.kind "CronJob" -}}
   {{- $sched := toString (default "" (get $cfg "schedule")) -}}

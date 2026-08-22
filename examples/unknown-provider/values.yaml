@@ -1,0 +1,7 @@
+apps:
+  api:
+    image: example/api:1.0
+    secrets:
+      broken:
+        vaultSecret:
+          path: secret/foo

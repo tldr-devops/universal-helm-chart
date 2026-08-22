@@ -1,0 +1,1 @@
+renderFailureMessage: secrets.broken must declare exactly one known provider among externalSecret, sealedSecret

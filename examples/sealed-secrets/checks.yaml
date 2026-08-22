@@ -1,0 +1,10 @@
+expect:
+  - kind: SealedSecret
+    name: demo-api-api-token
+    fields:
+      spec.encryptedData.token.@len: 167
+  - kind: SealedSecret
+    name: demo-api-api-tls-bundle
+count:
+  SealedSecret: 2
+  ExternalSecret: 2

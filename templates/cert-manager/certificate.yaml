@@ -1,0 +1,41 @@
+{{/* cert-manager Certificates (plan §40): root certificates map.
+cert-manager.io/v1. secretName is the reference point for ingress tls etc. */}}
+
+{{/*
+Normalize one Certificate config into a full document body.
+Usage: include "uchart.certificateDoc" (dict "root" $ "name" $fullName
+       "logicalName" $key "cfg" $certCfg)
+*/}}
+{{- define "uchart.certificateDoc" -}}
+{{- $ctx := . -}}
+{{- $c := default dict $ctx.cfg -}}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $ctx.name }}
+  namespace: {{ include "uchart.namespace" $ctx.root }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ctx.root "name" $ctx.logicalName) | nindent 4 }}
+spec:
+  {{- with (get $c "secretName") }}
+  secretName: {{ . }}
+  {{- end }}
+  {{- with (get $c "dnsNames") }}
+  dnsNames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with (get $c "issuerRef") }}
+  issuerRef:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- range $f := list "duration" "renewBefore" "commonName" "usages" "privateKey" "subject" }}
+    {{- if hasKey $c $f }}
+    {{- toYaml (dict $f (get $c $f)) | nindent 2 }}
+    {{- end }}
+  {{- end }}
+{{- end -}}
+
+{{- range $rn, $rcfg := .Values.certificates }}
+---
+{{ include "uchart.certificateDoc" (dict "root" $ "name" (include "uchart.resourceName" (dict "root" $ "name" $rn)) "logicalName" $rn "cfg" $rcfg) }}
+{{- end }}

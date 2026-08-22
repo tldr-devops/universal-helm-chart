@@ -1,0 +1,85 @@
+global:
+  externalSecrets:
+    apiVersion: external-secrets.io/v1beta1
+
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    ports:
+      http:
+        containerPort: 8080
+
+    env:
+      DATABASE_PASSWORD:
+        secret:
+          ref: database
+          key: password
+      API_TOKEN:
+        secret:
+          ref: api-token
+          key: token
+
+    mounts:
+      tls:
+        path: /etc/tls
+        secret:
+          ref: api-tls-bundle
+
+    secrets:
+      database:
+        externalSecret:
+          refreshInterval: 1h
+          secretStoreRef:
+            name: production
+            kind: ClusterSecretStore
+          data:
+            password:
+              remoteRef:
+                key: production/database
+                property: password
+      api-token:
+        sealedSecret:
+          encryptedData:
+            token: AgBk3mV5vA0ZqT7wXyJ2N8cR4mL6pD9sH1fG0uE8iO5tY2rW4qB6nM8vC0xZ3aK5jL7pP9oI2uU4yT6eR8wQ0sD2fG4hJ6kL8mN0pQ2rS4tU6vW8xY0zA2bC4dE6fG8hI0jK2lM4nO6pQ8rS0tU2vW4xY6zA8bC0dE2fG4h
+      api-tls-bundle:
+        sealedSecret:
+          encryptedData:
+            tls.crt: AgBmV5vA0ZqT7wXyJ2N8cR4mL6pD9sH1fG0uE8iO5tY2rW4qB6nM8vC0xZ3aK5jL7pP9oI2uU4yT6eR8wQ0sD2fG4hJ6kL8mN0pQ2rS4tU6vW8xY0zA2bC4dE6fG8hI0jK2lM4nO6pQ8rS0tU2vW4xY6zA8bC0dE2fG4hJ6kL8mN0pQ2rS
+            tls.key: AgBnV5vA0ZqT7wXyJ2N8cR4mL6pD9sH1fG0uE8iO5tY2rW4qB6nM8vC0xZ3aK5jL7pP9oI2uU4yT6eR8wQ0sD2fG4hJ6kL8mN0pQ2rS4tU6vW8xY0zA2bC4dE6fG8hI0jK2lM4nO6pQ8rS0tU2vW4xY6zA8bC0dE2fG4hJ6kL8mN0pQ2rT4uV6w
+
+externalSecrets:
+  shared-api-key:
+    refreshInterval: 15m
+    secretStoreRef:
+      name: production
+      kind: ClusterSecretStore
+    data:
+      key:
+        remoteRef:
+          key: production/shared-api-key
+
+secretStores:
+  vault-inline:
+    spec:
+      provider:
+        vault:
+          server: https://vault.example.com
+          path: kv
+          version: v2
+          auth:
+            kubernetes:
+              role: demo
+
+certificates:
+  api-web:
+    secretName: api-web-tls
+    dnsNames:
+      - api.example.com
+    issuerRef:
+      name: letsencrypt
+      kind: ClusterIssuer
+
+issuers:
+  selfsigned:
+    spec:
+      selfSigned: {}
