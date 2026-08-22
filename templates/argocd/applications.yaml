@@ -1,0 +1,29 @@
+{{/* Argo CD Applications (plan §41): spec stays native — the chart adds only
+naming, labels and annotations. argoproj.io/v1alpha1. */}}
+
+{{- range $rn, $rcfg := .Values.argocd.applications }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+  {{- toYaml (get ($rcfg | default dict) "spec") | nindent 2 }}
+{{- end }}
+
+{{/* --- ApplicationSets: native generator specs passed through --- */}}
+{{- range $rn, $rcfg := .Values.argocd.applicationSets }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+  {{- toYaml (get ($rcfg | default dict) "spec") | nindent 2 }}
+{{- end }}

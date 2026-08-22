@@ -1,0 +1,22 @@
+{{/* Raw manifests escape hatch (plan §49): rendered verbatim, root level and
+app-local. Entries may be YAML objects or pre-rendered strings. */}}
+
+{{- range $k, $cfg := .Values.apps }}
+{{- range $i, $obj := (get ($cfg | default dict) "extraObjects" | default list) }}
+{{- if kindIs "string" $obj }}
+{{ $obj }}
+{{- else }}
+---
+{{ toYaml $obj }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- range $i, $obj := .Values.extraObjects }}
+{{- if kindIs "string" $obj }}
+{{ $obj }}
+{{- else }}
+---
+{{ toYaml $obj }}
+{{- end }}
+{{- end }}

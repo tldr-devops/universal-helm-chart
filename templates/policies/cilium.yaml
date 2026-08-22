@@ -1,0 +1,28 @@
+{{/* Cilium policies (plan §37): rendered mostly natively — the chart does
+not re-abstraction the Cilium API. Clusterwide requires opt-in (§61). */}}
+
+{{- range $rn, $rcfg := .Values.ciliumNetworkPolicies }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  namespace: {{ include "uchart.namespace" $ }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+  {{- toYaml (get ($rcfg | default dict) "spec") | nindent 2 }}
+{{- end }}
+
+{{- range $rn, $rcfg := .Values.ciliumClusterwideNetworkPolicies }}
+{{- include "uchart.requireClusterScope" (dict "root" $ "what" (printf "ciliumClusterwideNetworkPolicies.%s" $rn)) }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
+  labels:
+    {{- include "uchart.labels" (dict "root" $ "name" $rn) | nindent 4 }}
+spec:
+  {{- toYaml (get ($rcfg | default dict) "spec") | nindent 2 }}
+{{- end }}

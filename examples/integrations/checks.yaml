@@ -1,0 +1,41 @@
+expect:
+  - kind: ExampleResource
+    name: api-sidecar-injection
+    fields:
+      metadata.labels.example.com/managed: "true"
+      spec.sidecar: otel
+
+  - kind: CiliumNetworkPolicy
+    name: demo-api-lockdown
+    fields:
+      spec.endpointSelector.matchLabels.app.kubernetes.io/name: api
+      spec.ingress.0.fromEndpoints.0.matchLabels.app.kubernetes.io/name: frontend
+      spec.egress.0.toPorts.0.ports.0.port: "53"
+
+  - kind: CiliumClusterwideNetworkPolicy
+    name: demo-host-firewall
+    fields:
+      spec.nodeSelector.matchLabels.kubernetes.io/os: linux
+
+  - kind: Application
+    name: demo-child
+    fields:
+      spec.project: default
+      spec.destination.namespace: child
+      spec.syncPolicy.automated.prune: true
+
+  - kind: ApplicationSet
+    name: demo-tenants
+    fields:
+      spec.generators.0.list.elements.0.tenant: team-a
+
+  - kind: LimitRange
+    name: release-defaults
+    fields:
+      spec.limits.0.defaultRequest.cpu: 50m
+
+count:
+  CiliumNetworkPolicy: 1
+  CiliumClusterwideNetworkPolicy: 1
+  Application: 1
+  ApplicationSet: 1

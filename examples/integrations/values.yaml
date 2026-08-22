@@ -1,0 +1,88 @@
+global:
+  allowClusterScopedResources: true
+
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    extraObjects:
+      - apiVersion: example.io/v1
+        kind: ExampleResource
+        metadata:
+          name: api-sidecar-injection
+          labels:
+            example.com/managed: "true"
+        spec:
+          sidecar: otel
+
+ciliumNetworkPolicies:
+  api-lockdown:
+    spec:
+      endpointSelector:
+        matchLabels:
+          app.kubernetes.io/name: api
+      ingress:
+        - fromEndpoints:
+            - matchLabels:
+                app.kubernetes.io/name: frontend
+      egress:
+        - toEndpoints:
+            - matchLabels:
+                io.kubernetes.pod.namespace: kube-system
+          toPorts:
+            - ports:
+                - port: "53"
+                  protocol: UDP
+
+ciliumClusterwideNetworkPolicies:
+  host-firewall:
+    spec:
+      nodeSelector:
+        matchLabels:
+          kubernetes.io/os: linux
+
+argocd:
+  applications:
+    child:
+      spec:
+        project: default
+        source:
+          repoURL: https://github.com/example/infra.git
+          targetRevision: main
+          path: apps/child
+        destination:
+          server: https://kubernetes.default.svc
+          namespace: child
+        syncPolicy:
+          automated:
+            prune: true
+            selfHeal: true
+  applicationSets:
+    tenants:
+      spec:
+        generators:
+          - list:
+              elements:
+                - tenant: team-a
+        template:
+          metadata:
+            name: "{{`{{tenant}}`}}-app"
+          spec:
+            project: default
+            source:
+              repoURL: https://github.com/example/tenants.git
+              targetRevision: main
+              path: "{{`{{tenant}}`}}"
+            destination:
+              server: https://kubernetes.default.svc
+              namespace: "{{`{{tenant}}`}}"
+
+extraObjects:
+  - apiVersion: v1
+    kind: LimitRange
+    metadata:
+      name: release-defaults
+    spec:
+      limits:
+        - type: Container
+          defaultRequest:
+            cpu: 50m
