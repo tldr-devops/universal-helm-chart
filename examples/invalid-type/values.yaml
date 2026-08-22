@@ -1,0 +1,4 @@
+apps:
+  legacy:
+    type: ReplicaSet
+    image: nginx:1.27

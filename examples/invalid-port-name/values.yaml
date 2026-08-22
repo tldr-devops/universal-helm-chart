@@ -1,0 +1,5 @@
+apps:
+  api:
+    image: example/api:1.0
+    ports:
+      thisnameiswaytoolongforaport: 8080

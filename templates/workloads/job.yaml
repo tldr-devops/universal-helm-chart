@@ -1,0 +1,13 @@
+{{/* Jobs: apps with type Job */}}
+{{- range $k, $cfg := .Values.apps }}
+{{- if and (kindIs "map" $cfg) (eq (get $cfg "type") "Job") }}
+---
+{{ include "uchart.templatedWorkload" (dict "root" $ "appKey" $k "cfg" $cfg
+    "kind" "Job"
+    "apiVersion" "batch/v1"
+    "specExtra" (fromYaml (include "uchart.pick" (dict "cfg" $cfg
+      "fields" (list "backoffLimit" "completions" "parallelism" "completionMode"
+                     "ttlSecondsAfterFinished" "activeDeadlineSeconds" "suspend"
+                     "backoffLimitPerIndex" "maxFailedIndexes"))))) }}
+{{- end }}
+{{- end }}

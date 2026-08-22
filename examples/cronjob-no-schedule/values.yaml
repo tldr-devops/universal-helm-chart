@@ -1,0 +1,4 @@
+apps:
+  cleanup:
+    type: CronJob
+    image: busybox:1.36

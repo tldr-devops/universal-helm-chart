@@ -72,12 +72,12 @@ Extra per-resource labels come via ctx.extraLabels (merged last, wins).
 {{- $g := default dict $ctx.root.Values.global -}}
 {{- $component := default $ctx.name $ctx.component -}}
 {{- $labels := dict
-    "app.kubernetes.io/name" ($ctx.name | quote)
-    "app.kubernetes.io/instance" ($ctx.root.Release.Name | quote)
-    "app.kubernetes.io/version" (default $ctx.root.Chart.AppVersion (index ($g.labels | default dict) "app.kubernetes.io/version") | quote)
-    "app.kubernetes.io/managed-by" ($ctx.root.Release.Service | quote)
-    "app.kubernetes.io/component" ($component | quote)
-    "app.kubernetes.io/part-of" ($ctx.root.Release.Name | quote)
+    "app.kubernetes.io/name" ($ctx.name | toString)
+    "app.kubernetes.io/instance" ($ctx.root.Release.Name | toString)
+    "app.kubernetes.io/version" (default $ctx.root.Chart.AppVersion (index ($g.labels | default dict) "app.kubernetes.io/version") | toString)
+    "app.kubernetes.io/managed-by" ($ctx.root.Release.Service | toString)
+    "app.kubernetes.io/component" ($component | toString)
+    "app.kubernetes.io/part-of" ($ctx.root.Release.Name | toString)
 -}}
 {{- $labels = mergeOverwrite $labels ($g.labels | default dict) -}}
 {{- $labels = mergeOverwrite $labels ($ctx.extraLabels | default dict) -}}
@@ -112,26 +112,4 @@ annotations:
 {{/* Fail with chart-prefixed message: include "uchart.fail" (dict "msg" "...") */}}
 {{- define "uchart.fail" -}}
 {{- fail (printf "universal-app: %s" .msg) -}}
-{{- end -}}
-
-{{/*
-Validate an app key as DNS label segment. Usage:
-include "uchart.validateAppName" (dict "root" $ "name" $key)
-*/}}
-{{- define "uchart.validateAppName" -}}
-{{- $n := .name | toString -}}
-{{- if or (eq $n "") (gt (len $n) 63)
-      (ne $n (regexReplaceAll "[^a-z0-9-]" (lower $n) ""))
-      (hasPrefix "-" $n) (hasSuffix "-" $n)
-      (contains "--" $n) -}}
-{{- include "uchart.fail" (dict "msg" (printf "invalid app key %q: must be a lowercase RFC-1123 label ([a-z0-9-], no leading/trailing/double hyphens, max 63 chars)" $n)) -}}
-{{- end -}}
-{{- end -}}
-
-{{/* Validate workload type. Usage: include "uchart.validateType" (dict "type" $t "app" $k) */}}
-{{- define "uchart.validateType" -}}
-{{- $allowed := list "Deployment" "StatefulSet" "DaemonSet" "Job" "CronJob" "Pod" -}}
-{{- if not (has .type $allowed) -}}
-{{- include "uchart.fail" (dict "msg" (printf "apps.%s: unsupported workload type %q (allowed: %s)" .app .type (join ", " $allowed))) -}}
-{{- end -}}
 {{- end -}}

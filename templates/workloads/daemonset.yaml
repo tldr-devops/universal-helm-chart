@@ -1,0 +1,11 @@
+{{/* DaemonSets: apps with type DaemonSet */}}
+{{- range $k, $cfg := .Values.apps }}
+{{- if and (kindIs "map" $cfg) (eq (get $cfg "type") "DaemonSet") }}
+---
+{{ include "uchart.templatedWorkload" (dict "root" $ "appKey" $k "cfg" $cfg
+    "kind" "DaemonSet"
+    "apiVersion" "apps/v1"
+    "specExtra" (fromYaml (include "uchart.pick" (dict "cfg" $cfg
+      "fields" (list "updateStrategy" "minReadySeconds" "revisionHistoryLimit"))))) }}
+{{- end }}
+{{- end }}

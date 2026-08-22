@@ -1,0 +1,82 @@
+global:
+  env:
+    GLOBAL_VAR: from-global
+  resources:
+    requests:
+      cpu: 50m
+  annotations:
+    example.com/owner: platform
+
+apps:
+  api:
+    replicas: 2
+
+    containers:
+
+      api:
+        image:
+          repository: ghcr.io/example/api
+          tag: "1.4"
+        ports:
+          http: 8080
+          metrics:
+            containerPort: 9090
+            protocol: TCP
+        env:
+          LOG_LEVEL: debug
+          NATIVE:
+            value: plain
+          POD_NAME:
+            fieldRef:
+              fieldPath: metadata.name
+          TOKEN:
+            secret:
+              name: external-creds
+              key: token
+        envFrom:
+          - configMapRef:
+              name: shared-settings
+        probes:
+          readiness:
+            httpGet: {path: /ready, port: http}
+            initialDelaySeconds: 5
+          liveness:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+        lifecycle:
+          preStop:
+            exec: {command: ["/bin/sleep", "5"]}
+        workingDir: /app
+        resources:
+          limits:
+            memory: 512Mi
+
+      envoy:
+        image: envoyproxy/envoy:v1.35@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+      otel:
+        image: otel/opentelemetry-collector:0.135
+
+    initContainers:
+      migration:
+        image: ghcr.io/example/api:1.4
+        command: [/app/migrate]
+
+    serviceAccountName: build-robot
+    automountServiceAccountToken: false
+    terminationGracePeriodSeconds: 45
+    nodeSelector:
+      disktype: ssd
+    securityContext:
+      runAsUser: 1000
+    podAnnotations:
+      example.com/pod-annotation: "yes"
+
+    overrides:
+      metadata:
+        annotations:
+          extra/annotation: "1"
+      workload:
+        minReadySeconds: 15
+      pod:
+        enableServiceLinks: false

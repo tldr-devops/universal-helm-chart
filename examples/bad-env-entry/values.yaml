@@ -1,0 +1,6 @@
+apps:
+  api:
+    image: example/api:1.0
+    env:
+      BAD:
+        unknownShape: true

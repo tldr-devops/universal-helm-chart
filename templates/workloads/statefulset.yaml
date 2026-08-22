@@ -1,0 +1,14 @@
+{{/* StatefulSets: apps with type StatefulSet */}}
+{{- range $k, $cfg := .Values.apps }}
+{{- if and (kindIs "map" $cfg) (eq (get $cfg "type") "StatefulSet") }}
+---
+{{- /* serviceName defaults to a generated headless service name */}}
+{{ include "uchart.templatedWorkload" (dict "root" $ "appKey" $k "cfg" $cfg
+    "kind" "StatefulSet"
+    "apiVersion" "apps/v1"
+    "specExtra" (mergeOverwrite
+      (fromYaml (include "uchart.pick" (dict "cfg" $cfg
+        "fields" (list "replicas" "podManagementPolicy" "updateStrategy" "minReadySeconds" "revisionHistoryLimit"))))
+      (dict "serviceName" (default (include "uchart.resourceName" (dict "root" $ "app" $k "name" "headless")) (get $cfg "serviceName"))))) }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,49 @@
+expect:
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 2
+      spec.minReadySeconds: 15
+      metadata.annotations.extra/annotation: "1"
+      metadata.annotations.example.com/owner: platform
+      spec.template.metadata.annotations.example.com/pod-annotation: "yes"
+      spec.template.spec.enableServiceLinks: false
+      spec.template.spec.serviceAccountName: build-robot
+      spec.template.spec.automountServiceAccountToken: false
+      spec.template.spec.terminationGracePeriodSeconds: 45
+      spec.template.spec.nodeSelector.disktype: ssd
+      spec.template.spec.securityContext.runAsUser: 1000
+      # containers are sorted by name: api, envoy, otel
+      spec.template.spec.containers.0.name: api
+      spec.template.spec.containers.0.image: ghcr.io/example/api:1.4
+      spec.template.spec.containers.0.workingDir: /app
+      spec.template.spec.containers.0.ports.0.name: http
+      spec.template.spec.containers.0.ports.0.containerPort: 8080
+      spec.template.spec.containers.0.ports.1.name: metrics
+      spec.template.spec.containers.0.ports.1.containerPort: 9090
+      spec.template.spec.containers.0.ports.1.protocol: TCP
+      spec.template.spec.containers.0.env.0.name: GLOBAL_VAR
+      spec.template.spec.containers.0.env.0.value: from-global
+      spec.template.spec.containers.0.env.1.value: debug
+      spec.template.spec.containers.0.env.2.value: plain
+      spec.template.spec.containers.0.env.3.name: POD_NAME
+      spec.template.spec.containers.0.env.4.valueFrom.secretKeyRef.name: external-creds
+      spec.template.spec.containers.0.env.4.valueFrom.secretKeyRef.key: token
+      spec.template.spec.containers.0.envFrom.0.configMapRef.name: shared-settings
+      spec.template.spec.containers.0.livenessProbe.httpGet.path: /healthz
+      spec.template.spec.containers.0.readinessProbe.initialDelaySeconds: 5
+      spec.template.spec.containers.0.lifecycle.preStop.exec.command.1: "5"
+      spec.template.spec.containers.0.resources.requests.cpu: 50m
+      spec.template.spec.containers.0.resources.limits.memory: 512Mi
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      spec.template.spec.containers.1.name: envoy
+      spec.template.spec.containers.1.image: envoyproxy/envoy@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+      spec.template.spec.containers.1.env.0.name: GLOBAL_VAR
+      spec.template.spec.containers.1.env.0.value: from-global
+      spec.template.spec.containers.2.name: otel
+      spec.template.spec.initContainers.0.name: migration
+      spec.template.spec.initContainers.0.command.0: /app/migrate
+
+count:
+  Deployment: 1
+security: true

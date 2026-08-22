@@ -1,0 +1,21 @@
+expect:
+  - kind: Deployment
+    name: demo-hello
+    fields:
+      metadata.namespace: demo-ns
+      spec.replicas: null
+      spec.selector.matchLabels.app.kubernetes.io/name: hello
+      spec.selector.matchLabels.app.kubernetes.io/instance: demo
+      spec.template.metadata.labels.app.kubernetes.io/name: hello
+      spec.template.spec.containers.0.name: hello
+      spec.template.spec.containers.0.image: nginx:1.27
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      spec.template.spec.containers.0.securityContext.capabilities.drop.0: ALL
+    labels:
+      app.kubernetes.io/name: hello
+      app.kubernetes.io/component: hello
+      app.kubernetes.io/managed-by: Helm
+      app.kubernetes.io/instance: demo
+count:
+  Deployment: 1
+security: true

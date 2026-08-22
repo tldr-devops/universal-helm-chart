@@ -1,0 +1,1 @@
+renderFailureMessage: "invalid entry (allowed: scalar, {value}, {secret:{...}}, {config:{...}}, {fieldRef}, native valueFrom)"

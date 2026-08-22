@@ -1,0 +1,8 @@
+{{/*
+Global validation pass: runs for every app before any rendering so that
+invalid types/keys fail loudly even when they would match no workload file.
+*/}}
+{{- range $k, $cfg := .Values.apps -}}
+{{- $kind := default "Deployment" (get ($cfg | default dict) "type") -}}
+{{- include "uchart.validateApp" (dict "root" $ "appKey" $k "cfg" $cfg "kind" $kind) -}}
+{{- end -}}

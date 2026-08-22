@@ -36,17 +36,30 @@ def load_docs(path):
 
 
 def get_path(doc, dotted):
+    """Walk a dotted path, tolerating dict keys that themselves contain dots
+    (e.g. label keys like app.kubernetes.io/name) via greedy longest-match."""
     cur = doc
-    for part in dotted.split("."):
+    rest = dotted.split(".")
+    while rest:
         if isinstance(cur, list):
             try:
-                cur = cur[int(part)]
+                cur = cur[int(rest[0])]
+                rest = rest[1:]
                 continue
             except (ValueError, IndexError):
                 return None
-        if not isinstance(cur, dict) or part not in cur:
+        if not isinstance(cur, dict):
             return None
-        cur = cur[part]
+        matched = False
+        for take in range(len(rest), 0, -1):
+            key = ".".join(rest[:take])
+            if key in cur:
+                cur = cur[key]
+                rest = rest[take:]
+                matched = True
+                break
+        if not matched:
+            return None
     return cur
 
 

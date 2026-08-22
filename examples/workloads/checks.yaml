@@ -1,0 +1,64 @@
+expect:
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 3
+      spec.strategy.type: RollingUpdate
+      spec.strategy.rollingUpdate.maxUnavailable: 0
+      spec.strategy.rollingUpdate.maxSurge: 1
+      spec.minReadySeconds: 5
+      spec.revisionHistoryLimit: 5
+      spec.progressDeadlineSeconds: 600
+      spec.template.spec.containers.0.command.1: "3600"
+
+  - kind: StatefulSet
+    name: demo-db
+    fields:
+      spec.replicas: 3
+      spec.serviceName: demo-db-headless
+      spec.podManagementPolicy: Parallel
+      spec.updateStrategy.type: RollingUpdate
+      spec.template.spec.restartPolicy: null
+      spec.template.spec.containers.0.image: postgres:16
+
+  - kind: DaemonSet
+    name: demo-agent
+    fields:
+      spec.updateStrategy.type: RollingUpdate
+      spec.replicas: null
+      spec.template.spec.containers.0.image: fluent/fluent-bit:3.0
+
+  - kind: Job
+    name: demo-migrate
+    fields:
+      spec.backoffLimit: 3
+      spec.ttlSecondsAfterFinished: 3600
+      spec.template.spec.restartPolicy: Never
+      spec.template.spec.containers.0.command.0: /app/migrate
+
+  - kind: CronJob
+    name: demo-cleanup
+    fields:
+      spec.schedule: "0 3 * * *"
+      spec.timeZone: Europe/Warsaw
+      spec.concurrencyPolicy: Forbid
+      spec.successfulJobsHistoryLimit: 3
+      spec.failedJobsHistoryLimit: 3
+      spec.jobTemplate.spec.template.spec.restartPolicy: Never
+      spec.jobTemplate.spec.template.spec.containers.0.name: cleanup
+
+  - kind: Pod
+    name: demo-toolbox
+    fields:
+      spec.restartPolicy: Never
+      spec.containers.0.name: toolbox
+      spec.containers.0.command.1: infinity
+
+count:
+  Deployment: 1
+  StatefulSet: 1
+  DaemonSet: 1
+  Job: 1
+  CronJob: 1
+  Pod: 1
+security: true
