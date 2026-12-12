@@ -12,6 +12,7 @@ import argparse
 import copy
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import yaml
 
@@ -34,6 +35,7 @@ KUBECONFIG = "/tmp/universal-helm-chart-api-dry-run/kubeconfig"
 MIN_RELEASE_AGE = timedelta(hours=24)
 MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024
 API_USER_AGENT = "universal-helm-chart-api-dry-run"
+API_TOKEN_ENV = "API_DRY_RUN_GITHUB_TOKEN"
 CILIUM_CRD_ROOT = "pkg/k8s/apis/cilium.io/client/crds"
 ARGO_CRD_ROOT = "manifests/crds"
 ARGO_CRD_FILES = frozenset(
@@ -65,6 +67,47 @@ RELEASE_ASSETS = {
     "prometheus-operator/prometheus-operator": frozenset({"stripped-down-crds.yaml"}),
 }
 ESO_CRD_FILE = "deploy/crds/bundle.yaml"
+
+
+def take_workflow_github_token() -> str | None:
+    """Consume only the workflow-provided token; local runs stay anonymous."""
+    token = os.environ.pop(API_TOKEN_ENV, None)
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return None
+    return token
+
+
+GITHUB_API_TOKEN = take_workflow_github_token()
+
+
+def subprocess_environment() -> dict[str, str]:
+    """Keep the API credential out of helm/docker and any future child process."""
+    environment = os.environ.copy()
+    environment.pop(API_TOKEN_ENV, None)
+    return environment
+
+
+class NoCredentialRedirectHandler(HTTPRedirectHandler):
+    """Fail closed rather than forwarding an API credential through a redirect."""
+
+    def redirect_request(
+        self,
+        req: Any,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> Request | None:
+        if req.has_header("Authorization"):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def open_https_request(request: Request, timeout: int) -> Any:
+    if request.has_header("Authorization"):
+        return build_opener(NoCredentialRedirectHandler()).open(request, timeout=timeout)
+    return urlopen(request, timeout=timeout)
 
 
 class KubernetesYamlLoader(yaml.SafeLoader):
@@ -121,9 +164,22 @@ def validate_contents_path(repo: str, path: str) -> None:
 
 def validate_github_api_url(url: str) -> None:
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.hostname != "api.github.com" or parsed.username or parsed.password:
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != "api.github.com"
+        or parsed.hostname != "api.github.com"
+        or parsed.username
+        or parsed.password
+    ):
         fail("refusing GitHub API URL outside the official API origin")
-    parts = unquote(parsed.path).strip("/").split("/")
+    if (
+        not parsed.path.startswith("/")
+        or parsed.path.endswith("/")
+        or "//" in parsed.path
+        or "%" in parsed.path
+    ):
+        fail("refusing non-canonical GitHub API path")
+    parts = parsed.path[1:].split("/")
     if len(parts) < 5 or parts[0] != "repos":
         fail("refusing GitHub API endpoint outside the source allowlist")
     repo = f"{parts[1]}/{parts[2]}"
@@ -149,6 +205,7 @@ def read_https(
     allowed_hosts: set[str],
     accept: str | None = None,
     expected_final_path: str | None = None,
+    github_api_token: str | None = None,
 ) -> bytes:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.hostname not in allowed_hosts:
@@ -157,9 +214,16 @@ def read_https(
     headers = {"User-Agent": API_USER_AGENT}
     if accept:
         headers["Accept"] = accept
+    if github_api_token:
+        if allowed_hosts != {"api.github.com"}:
+            fail("refusing to use GitHub API credentials outside the official API origin")
+        validate_github_api_url(url)
+        if "\r" in github_api_token or "\n" in github_api_token:
+            fail("refusing malformed GitHub API credential")
+        headers["Authorization"] = f"Bearer {github_api_token}"
     request = Request(url, headers=headers)
     try:
-        with urlopen(request, timeout=60) as response:
+        with open_https_request(request, timeout=60) as response:
             final_url = urlsplit(response.geturl())
             if final_url.hostname not in allowed_hosts:
                 fail(f"unexpected HTTPS redirect host: {final_url.hostname or '<missing-host>'}")
@@ -178,12 +242,13 @@ def read_https(
     return payload
 
 
-def github_json(url: str) -> Any:
+def github_json(url: str, *, token: str | None = None) -> Any:
     validate_github_api_url(url)
     body = read_https(
         url,
         allowed_hosts={"api.github.com"},
         accept="application/vnd.github+json",
+        github_api_token=GITHUB_API_TOKEN if token is None else token,
     )
     try:
         return json.loads(body)
@@ -720,7 +785,13 @@ def render_fixtures(crds: list[dict[str, Any]]) -> list[Fixture]:
             "--namespace",
             "demo-ns",
         ]
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        result = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=subprocess_environment(),
+            check=False,
+        )
         if result.returncode:
             fail(f"helm template failed for positive example {name} (exit {result.returncode}); stderr omitted")
         documents = parse_documents(result.stdout, f"rendered example {name}")
@@ -745,7 +816,14 @@ def docker_exec(
     if stdin is not None:
         command.append("-i")
     command.extend([container_id, *args])
-    result = subprocess.run(command, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    result = subprocess.run(
+        command,
+        input=stdin,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=subprocess_environment(),
+        check=False,
+    )
     if result.returncode:
         detail = "stderr omitted to avoid logging rendered values" if redact_stderr else result.stderr.decode("utf-8", "replace").strip()
         fail(f"command in isolated DinD failed (exit {result.returncode}): {' '.join(args)}\n{detail}")
@@ -892,10 +970,99 @@ def server_dry_run(container_id: str, kubeconfig: str, fixtures: list[Fixture]) 
     print("[persistence] no example workloads or Services were persisted; only CRDs and test namespaces exist")
 
 
+def self_test_auth_boundaries() -> None:
+    """Exercise token scope, redirect, and child-process boundaries without networking."""
+    from unittest.mock import MagicMock, patch
+
+    dummy_token = "dummy-token-for-auth-regression"
+    metadata_url = "https://api.github.com/repos/kubernetes-sigs/gateway-api/releases/latest"
+    module = sys.modules[__name__]
+    opened: list[Request] = []
+
+    def fake_open(request: Request, timeout: int) -> MagicMock:
+        opened.append(request)
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.__exit__.return_value = False
+        response.geturl.return_value = request.full_url
+        response.read.return_value = b"{}"
+        return response
+
+    with patch.object(sys.modules[__name__], "open_https_request", side_effect=fake_open):
+        if github_json(metadata_url, token=dummy_token) != {}:
+            fail("dummy-token metadata request returned an unexpected response")
+        artifact_url = (
+            "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml"
+        )
+        with patch.object(module, "GITHUB_API_TOKEN", dummy_token):
+            read_https(artifact_url, allowed_hosts={"github.com"})
+        with patch.object(module, "GITHUB_API_TOKEN", None):
+            github_json(metadata_url)
+
+        for invalid_url in (
+            "https://api.github.com:443/repos/kubernetes-sigs/gateway-api/releases/latest",
+            "https://api.github.com.evil.example/repos/kubernetes-sigs/gateway-api/releases/latest",
+            "https://api.github.com/repos/attacker/repository/releases/latest",
+            "http://api.github.com/repos/kubernetes-sigs/gateway-api/releases/latest",
+        ):
+            try:
+                github_json(invalid_url, token=dummy_token)
+            except GateError:
+                continue
+            fail("dummy-token regression accepted a non-canonical or non-allowlisted API URL")
+
+    if len(opened) != 3:
+        fail("dummy-token regression unexpectedly opened an invalid API URL")
+    if opened[0].get_header("Authorization") != f"Bearer {dummy_token}":
+        fail("dummy-token regression did not authenticate the validated GitHub metadata request")
+    if opened[1].get_header("Authorization") is not None:
+        fail("dummy-token regression attached GitHub credentials to a release artifact request")
+    if opened[2].get_header("Authorization") is not None:
+        fail("dummy-token regression changed the local anonymous metadata request behavior")
+
+    credential_opener = MagicMock()
+    with patch.object(module, "build_opener", return_value=credential_opener) as opener_factory:
+        open_https_request(
+            Request(metadata_url, headers={"Authorization": f"Bearer {dummy_token}"}),
+            timeout=60,
+        )
+        handlers = opener_factory.call_args.args
+        if len(handlers) != 1 or not isinstance(handlers[0], NoCredentialRedirectHandler):
+            fail("dummy-token regression did not install the credential-blocking redirect handler")
+        credential_opener.open.assert_called_once()
+
+    redirected = NoCredentialRedirectHandler().redirect_request(
+        Request(metadata_url, headers={"Authorization": f"Bearer {dummy_token}"}),
+        None,
+        302,
+        "Found",
+        {},
+        "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml",
+    )
+    if redirected is not None:
+        fail("dummy-token regression allowed an authenticated GitHub API redirect")
+
+    with patch.dict(os.environ, {API_TOKEN_ENV: dummy_token, "GITHUB_ACTIONS": "true"}):
+        consumed = take_workflow_github_token()
+        child_environment = subprocess_environment()
+        if consumed != dummy_token or API_TOKEN_ENV in os.environ or API_TOKEN_ENV in child_environment:
+            fail("dummy-token regression found a credential in the process environment or child environment")
+    with patch.dict(os.environ, {API_TOKEN_ENV: dummy_token, "GITHUB_ACTIONS": "false"}):
+        if take_workflow_github_token() is not None or API_TOKEN_ENV in os.environ:
+            fail("dummy-token regression did not keep non-workflow runs anonymous")
+
+    print("[auth-regression] validated metadata only; artifact/redirect/subprocess token boundaries PASS")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dind-container", help="GitHub Actions DinD service container ID; required for a real API dry-run")
     parser.add_argument("--kubeconfig", default=KUBECONFIG, help="kubeconfig path inside the DinD service container")
+    parser.add_argument(
+        "--self-test-auth",
+        action="store_true",
+        help="run the offline dummy-token credential-boundary regression",
+    )
     parser.add_argument(
         "--preflight-only",
         action="store_true",
@@ -903,6 +1070,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.self_test_auth:
+        if args.preflight_only or args.dind_container:
+            parser.error("--self-test-auth cannot be combined with --preflight-only or --dind-container")
+        self_test_auth_boundaries()
+        return 0
     if args.preflight_only and args.dind_container:
         parser.error("--preflight-only cannot be combined with --dind-container")
     if not args.preflight_only and not args.dind_container:
