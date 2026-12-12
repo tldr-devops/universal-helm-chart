@@ -80,9 +80,27 @@ Usage: include "uchart.checkNameCollisions" .
 {{- if hasKey $c "serviceAccount" }}
 {{- include "uchart.registerName" (dict "reg" $reg "kind" "ServiceAccount" "name" $fullname "where" (printf "apps.%s.serviceAccount" $k)) }}
 {{- end }}
-{{- range $in, $ic := (get $c "ingress" | default dict) }}
-{{- include "uchart.registerName" (dict "reg" $reg "kind" "Ingress" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" $in)) "where" (printf "apps.%s.ingress.%s" $k $in)) }}
-{{- end }}
+{{- /* The public Ingress API was removed: reject any lingering 'ingress:'
+       config loudly (with migration guidance) instead of silently ignoring it. */ -}}
+{{- if hasKey $c "ingress" -}}
+{{- include "uchart.fail" (dict "msg" (printf "apps.%s: 'ingress' is removed - the chart no longer renders Ingress objects; migrate to apps.%s.routes.http (Gateway API HTTPRoute) with parentRefs + backendRefs (see docs/values.md \"Traffic\")" $k $k)) -}}
+{{- end -}}
+{{- /* Gateway API routes: all five kinds (malformed shapes are skipped here
+       and rejected with a clear message by uchart.validateRouteGroups) */ -}}
+{{- $routeKinds := dict "http" "HTTPRoute" "grpc" "GRPCRoute" "tcp" "TCPRoute" "udp" "UDPRoute" "tls" "TLSRoute" -}}
+{{- $routesCfg := get $c "routes" -}}
+{{- if kindIs "map" $routesCfg -}}
+{{- range $rk, $kindName := $routeKinds -}}
+{{- $group := get $routesCfg $rk -}}
+{{- if kindIs "map" $group -}}
+{{- range $rn, $rc := $group -}}
+{{- if ne (toString $rn) "" -}}
+{{- include "uchart.registerName" (dict "reg" $reg "kind" $kindName "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" $rn)) "where" (printf "apps.%s.routes.%s.%s" $k $rk $rn)) }}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- if hasKey $c "disruptionBudget" }}
 {{- include "uchart.registerName" (dict "reg" $reg "kind" "PodDisruptionBudget" "name" (include "uchart.resourceName" (dict "root" $root "app" $k "name" "pdb")) "where" (printf "apps.%s.disruptionBudget" $k)) }}
 {{- end }}
@@ -106,9 +124,10 @@ Usage: include "uchart.checkNameCollisions" .
 {{- range $rn, $rc := $root.Values.serviceAccounts }}
 {{- include "uchart.registerName" (dict "reg" $reg "kind" "ServiceAccount" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "serviceAccounts.%s" $rn)) }}
 {{- end }}
-{{- range $rn, $rc := $root.Values.ingresses }}
-{{- include "uchart.registerName" (dict "reg" $reg "kind" "Ingress" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "ingresses.%s" $rn)) }}
-{{- end }}
+{{- /* Root-level 'ingresses:' is removed too: reject loudly with migration guidance. */ -}}
+{{- if $root.Values.ingresses -}}
+{{- include "uchart.fail" (dict "msg" "root 'ingresses:' is removed - the chart no longer renders Ingress objects; migrate to apps.<name>.routes.http (Gateway API HTTPRoute) with parentRefs + backendRefs (see docs/values.md \"Traffic\")") -}}
+{{- end -}}
 {{- range $rn, $rc := $root.Values.networkPolicies }}
 {{- include "uchart.registerName" (dict "reg" $reg "kind" "NetworkPolicy" "name" (include "uchart.resourceName" (dict "root" $root "name" $rn)) "where" (printf "networkPolicies.%s" $rn)) }}
 {{- end }}

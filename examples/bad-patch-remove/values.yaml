@@ -1,0 +1,16 @@
+apps:
+  api:
+    image: example/api:1.0
+    configs:
+      settings:
+        data:
+          mode: standard
+patches:
+  - target:
+      kind: ConfigMap
+      app: api
+      name: settings
+    type: json6902
+    patch:
+      - op: remove
+        path: /data/missing

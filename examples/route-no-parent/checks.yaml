@@ -1,0 +1,1 @@
+renderFailureMessage: "'parentRefs' is required (chart contract: every Route must name at least one pre-existing Gateway; the chart creates no Gateways)"

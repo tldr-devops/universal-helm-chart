@@ -1,6 +1,8 @@
 # Kubernetes Resources Inventory
 
-Exact inventory of every Kubernetes built-in API and CRD the chart can render. Template authors must use these `apiVersion`/`kind` pairs verbatim. Scope column matters for the cluster-scoped opt-in gate (`global.allowClusterScopedResources: true`).
+Exact inventory of every Kubernetes built-in API and CRD **the chart can render**. Template authors must use these `apiVersion`/`kind` pairs verbatim. Scope column matters for the cluster-scoped opt-in gate (`global.allowClusterScopedResources: true`).
+
+This is a *render* inventory, not an installation promise: the chart ships no `crds/` directory and installs no operators, ingress controllers, Gateway API CRDs, `Gateway`/`GatewayClass` objects, or StorageClasses. For every CRD-backed section below, the matching CRDs and controller must already exist on the platform (see the prerequisites table in [`../README.md`](../README.md)); the chart only emits the custom resources you enable in values. Built-in kinds (§1) need no CRDs but do need a cluster at or above the chart's `kubeVersion` (`>=1.25.0-0`).
 
 ## 1. Built-in core APIs (no CRDs required)
 
@@ -17,7 +19,6 @@ Exact inventory of every Kubernetes built-in API and CRD the chart can render. T
 | DaemonSet | `apps/v1` | Namespaced | `type: DaemonSet` | `updateStrategy` (`rollingUpdate.maxUnavailable`, `maxSurge`), `minReadySeconds`, `revisionHistoryLimit` |
 | Job | `batch/v1` | Namespaced | `type: Job` | `backoffLimit`, `completions`, `parallelism`, `completionMode`, `ttlSecondsAfterFinished`, `activeDeadlineSeconds`, `suspend`, `manualSelector`, `backoffLimitPerIndex`, `maxFailedIndexes` |
 | CronJob | `batch/v1` | Namespaced | `type: CronJob` | `schedule`, `timeZone` (K8s ≥1.27), `concurrencyPolicy` (`Allow`/`Forbid`/`Replace`), `startingDeadlineSeconds`, `suspend`, `successfulJobsHistoryLimit`, `failedJobsHistoryLimit`, embedded `jobTemplate.spec` |
-| Ingress | `networking.k8s.io/v1` | Namespaced | `apps.*.ingress`, root `ingresses:` | `ingressClassName`, `tls[]` (`secretName`,`hosts`), `rules[]` (`host`, `http.paths[]`: `pathType` (`Exact`/`Prefix`/`ImplementationSpecific`), `path`, `backend.service.name/port.{number,name}`, `backend.resource`) |
 | NetworkPolicy | `networking.k8s.io/v1` | Namespaced | `apps.*.networkPolicies`, shorthand, root `networkPolicies:` | `policyTypes` (`Ingress`/`Egress`), `ingress[]` (`from[]`: `podSelector`/`namespaceSelector`/`ipBlock{cidr,except}`; `ports[]`: `port`,`endPort`,`protocol`), `egress[]` |
 | PodDisruptionBudget | `policy/v1` | Namespaced | `apps.*.disruptionBudget` | exactly one of `minAvailable` / `maxUnavailable` (int or `%`), `unhealthyPodEvictionPolicy` (K8s ≥1.26) |
 | HorizontalPodAutoscaler | `autoscaling/v2` | Namespaced | `autoscaling.type: HPA` | `scaleTargetRef`, `minReplicas`, `maxReplicas`, `metrics[]` (`Resource{cpu,memory}`, `Pods`, `Object`, `External`, `ContainerResource`), `behavior.scaleUp/scaleDown` |
@@ -28,9 +29,13 @@ Exact inventory of every Kubernetes built-in API and CRD the chart can render. T
 
 🔒 = cluster-scoped → requires explicit opt-in.
 
-## 2. Gateway API (CRD, installed separately)
+## 2. Gateway API (CRD, installed separately — opt-in)
 
-Chart renders Routes only; never `Gateway`/`GatewayClass`.
+Chart renders Routes only, and only when a route is defined under `apps.*.routes.*` (presence-enables; no `enabled:` flag). It never renders `Gateway`/`GatewayClass` and installs no Gateway API CRDs. Validation is fail-loud at render time (see §10): every route requires a non-empty `parentRefs` list with a literal `name` per entry, exactly one of native `rules:` (non-empty, each rule with `backendRefs`) or the `port:` shorthand, and only fields appropriate to the route kind — unknown fields/kinds, `ref`+`name` backends, and unresolvable `service.ref` backends are rejected. What rendering cannot check is that the named Gateway exists on the platform: that remains a cluster-side `Accepted` status question. Before enabling any route, the platform must provide:
+
+- the Gateway API CRDs in the channel each kind below requires (`v1alpha2` kinds come from the experimental/alpha channel) and a Gateway controller programmed against them;
+- a `GatewayClass` and at least one `Gateway` whose listeners match the `name`/`namespace`/`sectionName` referenced in `parentRefs` (compare [`examples/gateway-api/`](../examples/gateway-api/), whose `parentRefs` point at pre-existing Gateways in `gateway-system`; the example only proves the rendering);
+- whatever cross-namespace policy your controller requires when `parentRefs` or backends reference objects outside the Route's namespace — check the Route's status conditions/reasons in the cluster rather than assuming acceptance.
 
 | Kind | apiVersion | Status notes | Rendered from |
 |---|---|---|---|
@@ -40,7 +45,7 @@ Chart renders Routes only; never `Gateway`/`GatewayClass`.
 | UDPRoute | `gateway.networking.k8s.io/v1alpha2` | alpha channel required | `apps.*.routes.udp.<name>` |
 | TLSRoute | `gateway.networking.k8s.io/v1alpha2` | alpha channel required | `apps.*.routes.tls.<name>` |
 
-Common structure: `parentRefs[] {name, namespace, sectionName, group?, kind?, port?}`, `hostnames[]`, `rules[]`. HTTPRoute rules: `matches[] {path{type,value}, headers, queryParams}`, `filters[]`, `backendRefs[] {group?,kind?,name,port,weight}` (+ optional `timeouts`, `sessionPersistence` in newer channel versions — passed through untouched). Chart shorthands: `port:` infers default backendRef to the app's automatic/explicit service port name; `service.ref` resolves logical services.
+Common structure: `parentRefs[] {name, namespace, sectionName, group?, kind?, port?}`, `hostnames[]`, `rules[]`. HTTPRoute rules: `matches[] {path{type,value}, headers, queryParams}`, `filters[]`, `backendRefs[] {group?,kind?,name,port,weight}` (+ optional `timeouts`, `sessionPersistence` in newer channel versions — passed through untouched). GRPCRoute rules allow `matches[]`, `filters[]`, `backendRefs[]` only — `timeouts` and `sessionPersistence` are HTTP-only and rejected for `GRPCRoute`. Chart shorthands: `port:` infers default backendRef to the app's automatic/explicit service port name; `service.ref` resolves logical services.
 
 ## 3. External Secrets Operator (CRD)
 
@@ -106,11 +111,15 @@ Rendered mostly native per plan §37 (`endpointSelector`, `ingress[]`, `egress[]
 
 Kept native (`spec.project/source/destination/syncPolicy`, generator specs) per plan §41; chart adds only naming/labels/metadata normalization.
 
-## 10. Validation & schema tooling
+## 10. Validation & schema tooling (what the current gate actually does)
 
-- Core kinds are validated by kubeconform against built-in schemas.
-- CRD schemas come from upstream catalogs when network is available; otherwise CRD-bearing manifests must be skipped (`-ignore-missing-schemas`) and structural checks covered by the local Python harness (`tests/`).
-- `values.schema.json` guards the public values API strictly at known levels while keeping escape hatches (`overrides`, `patch`, `extraObjects`, operator-native specs) open-ended.
+Only the following is claimed, because it is what the checked-in files do today:
+
+- `./tests/run-tests.sh` (the same gate [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on push/PR) executes `helm lint` and `helm template` for every `examples/<name>/values.yaml`, then checks the rendered documents with the local Python harness in `tests/` (`tests/checks.py`, structural assertions from each `checks.yaml`, including security sanity checks). Examples carrying `renderFailureMessage` must fail rendering with exactly that message. The harness needs `python3` + PyYAML; there is no network or cluster access in this gate.
+- Chart-level template validations (in `templates/_validation.tpl`, `templates/_routes.tpl`, and the other helpers) abort rendering with `universal-app: …` messages for the conditions they check — including the strict Gateway-route contract in §2 (required `parentRefs`, `rules` xor `port` shorthand, resolvable backend refs, kind-appropriate fields), pinned by the `route-*` negative examples and the `gateway-route-*` positive examples under [`examples/`](../examples/). These are render-time guards, not a substitute for cluster-side admission or a schema catalog.
+- [`values.schema.json`](../values.schema.json) ships with the chart and is applied by Helm to the values you pass (`helm lint`/`template`/`install`/`upgrade`): top-level keys and `global` are strict, while app-level and operator-native structures (escape hatches `overrides`, `patches`, `extraObjects`, raw specs) stay open-ended. A typo at a strict level fails before any manifest renders.
+
+What the current gate does **not** do, as checked in this repository: no `kubeconform` (or other external schema-catalog) step is defined in `.github/workflows/ci.yml`, `.github/workflows/release.yml`, or `tests/run-tests.sh`, so core- and CRD-kind output is covered by the example assertions above, not by offline catalog validation. Dependencies are pinned in the workflows (actions pinned by digest, `PyYAML==6.0.3`, Helm `v3.19.0`), but no pinned-dependency/SHA step beyond those pins and no separate schema-check step is asserted for CI here; tracked hardening in that direction will be added to this section only when it lands in the workflows or `tests/` and has been re-checked. (The template-side route validation above, by contrast, has landed and is pinned by examples — the distinction is deliberate.)
 
 ## 11. Version compatibility matrix
 

@@ -1,0 +1,16 @@
+apps:
+  api:
+    image: example/api:1.0
+    ports:
+      http: {containerPort: 8080, servicePort: 80}
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: gw
+          port: http
+          rules:
+            - backendRefs:
+                - service:
+                    ref: default
+                  port: http

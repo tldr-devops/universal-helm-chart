@@ -1,0 +1,20 @@
+# Negative example: lingering 'ingress:' config must fail rendering loudly
+# with migration guidance (the Ingress API was removed).
+apps:
+  api:
+    image: ghcr.io/example/api:1.0
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+    ingress:
+      public:
+        hosts:
+          - host: api.example.com
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    ref: default
+                  port: http

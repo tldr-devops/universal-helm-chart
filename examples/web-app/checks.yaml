@@ -39,14 +39,15 @@ expect:
     fields:
       spec.resources.requests.storage: 10Gi
 
-  - kind: Ingress
+  - kind: HTTPRoute
     name: demo-api-public
     fields:
-      spec.ingressClassName: nginx
-      spec.rules.0.host: api.example.com
-      spec.rules.0.http.paths.0.backend.service.name: demo-api
-      spec.rules.0.http.paths.0.backend.service.port.name: http
-      spec.tls.0.secretName: api-tls
+      spec.parentRefs.0.name: public
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: api.example.com
+      spec.rules.0.backendRefs.0.name: demo-api
+      spec.rules.0.backendRefs.0.port: 80
 
   - kind: PodDisruptionBudget
     name: demo-api-pdb
@@ -66,7 +67,7 @@ count:
   Service: 1
   ConfigMap: 1
   PersistentVolumeClaim: 1
-  Ingress: 1
+  HTTPRoute: 1
   PodDisruptionBudget: 1
   NetworkPolicy: 1
 security: true

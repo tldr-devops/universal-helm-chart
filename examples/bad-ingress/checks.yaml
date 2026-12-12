@@ -1,0 +1,1 @@
+renderFailureMessage: "universal-app: apps.api: 'ingress' is removed - the chart no longer renders Ingress objects"

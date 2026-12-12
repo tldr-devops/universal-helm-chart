@@ -64,7 +64,6 @@
     "persistentVolumeClaims": {"type": "object", "additionalProperties": {"type": "object"}},
     "services": {"type": "object", "additionalProperties": {"type": "object"}},
     "serviceAccounts": {"type": "object", "additionalProperties": {"type": "object"}},
-    "ingresses": {"type": "object", "additionalProperties": {"type": "object"}},
     "externalSecrets": {"type": "object", "additionalProperties": {"type": "object"}},
     "secretStores": {"type": "object", "additionalProperties": {"type": "object"}},
     "clusterSecretStores": {"type": "object", "additionalProperties": {"type": "object"}},

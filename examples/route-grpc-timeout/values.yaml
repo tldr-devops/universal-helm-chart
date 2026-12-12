@@ -1,0 +1,19 @@
+apps:
+  api:
+    image: example/api:1.0
+    ports:
+      grpc: {containerPort: 9090, servicePort: 9090}
+    routes:
+      grpc:
+        public:
+          parentRefs:
+            - name: gw
+              namespace: gateway-system
+              sectionName: grpc
+          rules:
+            - backendRefs:
+                - service:
+                    ref: default
+                  port: 9090
+              # `timeouts` is HTTP-only; GRPCRoute rules must reject it
+              timeouts: {stream: 10s}

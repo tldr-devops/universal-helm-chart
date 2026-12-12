@@ -25,16 +25,17 @@ apps:
         pvc:
           ref: shared-data
 
-    ingress:
-      public:
-        className: nginx
-        hosts:
-          - host: app.example.com
-            paths:
-              - path: /
-                pathType: Prefix
-                backend:
-                  service:
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: public
+              namespace: gateway-system
+              sectionName: https
+          hostnames: [app.example.com]
+          rules:
+            - backendRefs:
+                - service:
                     ref: shared-gateway
                   port: http
 

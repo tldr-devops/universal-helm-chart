@@ -27,11 +27,15 @@ expect:
       spec.template.spec.volumes.1.configMap.name: demo-shared-config
       spec.template.spec.containers.0.volumeMounts.1.readOnly: false
 
-  - kind: Ingress
+  - kind: HTTPRoute
     name: demo-api-public
     fields:
-      spec.rules.0.http.paths.0.backend.service.name: demo-shared-gateway
-      spec.rules.0.http.paths.0.backend.service.port.name: http
+      spec.parentRefs.0.name: public
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: app.example.com
+      spec.rules.0.backendRefs.0.name: demo-shared-gateway
+      spec.rules.0.backendRefs.0.port: 80
 
 count:
   Deployment: 1

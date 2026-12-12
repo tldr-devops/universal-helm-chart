@@ -99,3 +99,42 @@ Usage: include "uchart.pvcName" (dict "root" $ "appKey" $k "spec" $spec)
 {{- include "uchart.fail" (dict "msg" (printf "apps.%s: pvc reference requires 'ref' or 'name' (%v)" $ctx.appKey $spec)) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Shared service reference resolution (moved here from the removed _ingress.tpl;
+kept in the reference-resolution helper per the chart layout convention).
+Look up a chart-managed Service config by logical ref.
+Returns JSON {name, ports(map), found(bool)}; "default" resolves to the
+app's automatic service. Usage:
+include "uchart.serviceLookup" (dict "root" $ "appKey" $ownerOrEmpty "ref" $r)
+*/}}
+{{- define "uchart.serviceLookup" -}}
+{{- $ctx := . -}}
+{{- $appKey := $ctx.appKey | toString -}}
+{{- $ref := toString .ref -}}
+{{- if and (ne $appKey "") (eq $ref "default") -}}
+{{- /* automatic service of an app */ -}}
+{{- $c := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $appKey)) -}}
+{{- $autoPorts := dict -}}
+{{- range $pn, $pd := (get $c "ports" | default dict) -}}
+{{- if and (kindIs "map" $pd) (hasKey $pd "servicePort") -}}
+{{- $_ := set $autoPorts $pn (dict "port" (get $pd "servicePort")) -}}
+{{- end -}}
+{{- end -}}
+{{- printf "%s" (dict "name" (include "uchart.resourceName" (dict "root" $ctx.root "app" $appKey)) "ports" $autoPorts "found" (not (empty $autoPorts)) | toJson) -}}
+{{- else -}}
+{{- $svcCfg := dict -}}
+{{- if ne $appKey "" -}}
+{{- $appCfg := fromYaml (include "uchart.getAppCfg" (dict "root" $ctx.root "appKey" $appKey)) -}}
+{{- $svcCfg = get (get $appCfg "services" | default dict) $ref -}}
+{{- end -}}
+{{- if or (empty $svcCfg) (not $svcCfg) -}}
+{{- $svcCfg = get ($ctx.root.Values.services | default dict) $ref -}}
+{{- end -}}
+{{- if not $svcCfg -}}
+{{- printf "%s" (dict "found" false | toJson) -}}
+{{- else -}}
+{{- printf "%s" (dict "name" (include "uchart.serviceName" (dict "root" $ctx.root "appKey" $appKey "spec" (dict "ref" $ref))) "ports" (get $svcCfg "ports") "found" true | toJson) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

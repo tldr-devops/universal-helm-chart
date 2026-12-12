@@ -50,7 +50,22 @@ apps:
               sectionName: grpc
           hostnames:
             - grpc.example.com
-          port: grpc
+          rules:
+            - matches:
+                - method:
+                    type: Exact
+                    service: greet.v1.Greeter
+                    method: SayHello
+              filters:
+                - type: RequestHeaderModifier
+                  requestHeaderModifier:
+                    add:
+                      - name: X-Grpc-Internal
+                        value: "true"
+              backendRefs:
+                - service:
+                    ref: default
+                  port: grpc
 
       tcp:
         database:

@@ -21,7 +21,14 @@ expect:
   - kind: GRPCRoute
     name: demo-api-grpc-gw
     fields:
+      spec.parentRefs.0.name: public
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: grpc
       spec.hostnames.0: grpc.example.com
+      spec.rules.0.matches.0.method.type: Exact
+      spec.rules.0.matches.0.method.service: greet.v1.Greeter
+      spec.rules.0.matches.0.method.method: SayHello
+      spec.rules.0.filters.0.type: RequestHeaderModifier
       spec.rules.0.backendRefs.0.name: demo-api
       spec.rules.0.backendRefs.0.port: 9090
 

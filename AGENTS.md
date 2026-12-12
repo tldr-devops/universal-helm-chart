@@ -7,9 +7,8 @@ Rules for humans and agents modifying this chart.
 - `Chart.yaml` / `values.yaml` / `values.schema.json` — chart identity, documented defaults, public API validation.
 - `templates/_*.tpl` — helper libraries only (never rendered directly):
   `_helpers` naming/labels · `_validation` rules · `_normalize` images/env/ports/containers ·
-  `_podspec` pod assembly · `_workload` workload builders + overrides · `_references` ref/name resolution ·
-  `_storage` volumes/mounts/PVC shorthand · `_core` services/PVC spec/checksums/gates ·
-  `_ingress` backends · `_routes` Gateway API · `_compose` Compose frontend · `_merge` release patches.
+  `_podspec` pod assembly · `_workload` workload builders + overrides · `_references` ref/name resolution (incl. `serviceLookup` service backends) ·
+  `_storage` volumes/mounts/PVC shorthand · `_core` services/PVC spec/checksums/gates · `_routes` Gateway API · `_compose` Compose frontend · `_merge` release patches.
 - `templates/<group>/<kind>.yaml` — thin orchestration layers; keep field logic in helpers.
 - `examples/<name>/values.yaml` (+ optional `checks.yaml`) — executable documentation; every example must render and pass assertions.
 - `tests/run-tests.sh`, `tests/checks.py` — the quality gate.

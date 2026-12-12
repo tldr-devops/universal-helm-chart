@@ -1,0 +1,26 @@
+expect:
+  - kind: HTTPRoute
+    name: demo-web-public
+    fields:
+      spec.parentRefs.0.name: gw
+      spec.parentRefs.0.namespace: gateway-system
+      # compose port name t80 resolves to the published service port 8080
+      spec.rules.0.backendRefs.0.name: demo-web
+      spec.rules.0.backendRefs.0.port: 8080
+
+  - kind: Deployment
+    name: demo-web
+    fields:
+      # named compose volume -> implicit PVC claim
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-web-cache
+
+  - kind: PersistentVolumeClaim
+    name: demo-web-cache
+    fields:
+      spec.resources.requests.storage: 10Gi
+
+count:
+  Deployment: 1
+  HTTPRoute: 1
+  PersistentVolumeClaim: 1
+  Service: 1

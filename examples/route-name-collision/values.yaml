@@ -1,0 +1,23 @@
+apps:
+  # demo-a + route "b-c" and demo-a-b + route "c" both generate the
+  # HTTPRoute name "demo-a-b-c"
+  a:
+    image: example/api:1.0
+    ports:
+      http: {containerPort: 8080, servicePort: 80}
+    routes:
+      http:
+        b-c:
+          parentRefs:
+            - name: gw
+          port: http
+  a-b:
+    image: example/api:1.0
+    ports:
+      http: {containerPort: 8080, servicePort: 80}
+    routes:
+      http:
+        c:
+          parentRefs:
+            - name: gw
+          port: http

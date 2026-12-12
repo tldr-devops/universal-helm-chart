@@ -1,0 +1,21 @@
+compose:
+  services:
+    web:
+      image: nginx:1.27
+      ports:
+        - "8080:80"
+      volumes:
+        - cache:/var/cache/nginx
+      # routes arrive via x-kubernetes deep-merge into the app model and
+      # must behave exactly like apps.web.routes.*
+      x-kubernetes:
+        routes:
+          http:
+            public:
+              parentRefs:
+                - name: gw
+                  namespace: gateway-system
+              port: t80
+
+  volumes:
+    cache: {}

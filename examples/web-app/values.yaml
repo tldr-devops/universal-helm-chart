@@ -56,19 +56,13 @@ apps:
     networkPolicy:
       defaultDeny: true
 
-    ingress:
-      public:
-        className: nginx
-        hosts:
-          - host: api.example.com
-            paths:
-              - path: /
-                pathType: Prefix
-                backend:
-                  service:
-                    ref: default
-                  port: http
-        tls:
-          - secretName: api-tls
-            hosts:
-              - api.example.com
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: public
+              namespace: gateway-system
+              sectionName: https
+          hostnames: [api.example.com]
+          # route-level port shorthand -> single automatic service port inferred
+          port: http

@@ -1,0 +1,57 @@
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: gw
+              namespace: gateway-system
+          hostnames:
+            - old.example.com
+            - other.example.com
+          port: http
+
+patches:
+  # merge patch 1: list is replaced wholesale, not merged element-wise
+  - target:
+      kind: HTTPRoute
+      app: api
+      name: public
+    type: merge
+    patch:
+      spec:
+        hostnames:
+          - patched.example.com
+  # merge patch 2: later patches win over earlier ones for the same field
+  - target:
+      kind: HTTPRoute
+      app: api
+      name: public
+    type: merge
+    patch:
+      metadata:
+        annotations:
+          example.com/patched-by: sequential
+      spec:
+        hostnames:
+          - second.example.com
+  # json6902 patch 3: replaces the list again and adds an annotation
+  # (the ~1 escape addresses the literal "/" in the annotation key)
+  - target:
+      kind: HTTPRoute
+      app: api
+      name: public
+    type: json6902
+    patch:
+      - op: replace
+        path: /spec/hostnames
+        value:
+          - final.example.com
+      - op: add
+        path: /metadata/annotations/example.com~1json6902
+        value: applied

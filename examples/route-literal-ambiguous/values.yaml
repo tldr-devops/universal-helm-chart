@@ -1,0 +1,16 @@
+apps:
+  api:
+    image: example/api:1.0
+    ports:
+      http: {containerPort: 8080, servicePort: 80}
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: gw
+          rules:
+            - backendRefs:
+                - service:
+                    ref: default
+                    name: external-svc
+                  port: 80

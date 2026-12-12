@@ -63,23 +63,6 @@ apps:
           size: 10Gi
         path: /data
 
-    ingress:
-      public:
-        className: nginx
-        hosts:
-          - host: api.example.com
-            paths:
-              - path: /
-                pathType: Prefix
-                backend:
-                  service:
-                    ref: default
-                  port: http
-        tls:
-          - secretName: api-tls
-            hosts:
-              - api.example.com
-
     routes:
       http:
         public:

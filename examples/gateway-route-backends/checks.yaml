@@ -1,0 +1,57 @@
+expect:
+  - kind: HTTPRoute
+    name: demo-api-weighted-ref
+    fields:
+      spec.parentRefs.0.name: gw
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: zero.example.com
+      # ref shorthand: named service port resolved to a number, weight 0 kept
+      spec.rules.0.backendRefs.0.name: demo-api
+      spec.rules.0.backendRefs.0.port: 80
+      spec.rules.0.backendRefs.0.weight: 0
+      # ref shorthand: sole root-service port inferred
+      spec.rules.0.backendRefs.1.name: demo-shared
+      spec.rules.0.backendRefs.1.port: 9000
+      spec.rules.0.backendRefs.1.weight: 5
+      # literal service name shorthand
+      spec.rules.0.backendRefs.2.name: external-svc
+      spec.rules.0.backendRefs.2.port: 8443
+      spec.rules.0.backendRefs.2.weight: 0
+      # native backendRef
+      spec.rules.0.backendRefs.3.kind: Service
+      spec.rules.0.backendRefs.3.name: native-svc
+      spec.rules.0.backendRefs.3.namespace: other-ns
+      spec.rules.0.backendRefs.3.port: 443
+      spec.rules.0.backendRefs.3.weight: 0
+
+  - kind: HTTPRoute
+    name: demo-api-literal-port
+    fields:
+      spec.rules.0.backendRefs.0.name: literal-svc
+      spec.rules.0.backendRefs.0.port: 8081
+
+  - kind: TCPRoute
+    name: demo-api-raw
+    fields:
+      spec.parentRefs.0.sectionName: pg
+      spec.rules.0.backendRefs.0.name: demo-shared
+      spec.rules.0.backendRefs.0.port: 9000
+
+  # stable selector labels (AGENTS invariant 2) on workload and Service
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.template.metadata.labels.app.kubernetes.io/name: api
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+
+  - kind: Service
+    name: demo-api
+    fields:
+      spec.selector.app.kubernetes.io/name: api
+      spec.selector.app.kubernetes.io/instance: demo
+
+count:
+  Deployment: 1
+  HTTPRoute: 2
+  TCPRoute: 1
+  Service: 2

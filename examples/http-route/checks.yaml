@@ -1,0 +1,42 @@
+expect:
+  # explicit multiple Services over one workload
+  - kind: Service
+    name: demo-api-main
+    fields:
+      spec.type: ClusterIP
+      spec.ports.0.name: http
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+      spec.ports.1.port: 443
+
+  - kind: Service
+    name: demo-api-metrics
+    fields:
+      spec.clusterIP: None
+      spec.ports.0.targetPort: metrics
+
+  - kind: HTTPRoute
+    name: demo-api-public
+    fields:
+      spec.parentRefs.0.name: public
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: app.example.com
+      spec.rules.0.backendRefs.0.name: demo-api-main
+      spec.rules.0.backendRefs.0.port: 80
+      spec.rules.0.backendRefs.1.name: demo-api-metrics
+      spec.rules.0.backendRefs.1.port: 9090
+
+  # route-level port shorthand -> single automatic service port inferred
+  - kind: HTTPRoute
+    name: demo-admin-internal
+    fields:
+      spec.parentRefs.0.name: internal
+      spec.parentRefs.0.namespace: gateway-system
+      spec.hostnames.0: admin.example.com
+      spec.rules.0.backendRefs.0.name: demo-admin
+      spec.rules.0.backendRefs.0.port: 3000
+
+count:
+  HTTPRoute: 2
+  Service: 3

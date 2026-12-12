@@ -1,0 +1,14 @@
+expect:
+  - kind: HTTPRoute
+    name: demo-api-public
+    fields:
+      metadata.annotations.example.com/patched-by: sequential
+      metadata.annotations.example.com/json6902: applied
+      spec.hostnames.0: final.example.com
+      spec.hostnames.@len: 1
+      spec.parentRefs.0.name: gw
+      spec.rules.0.backendRefs.0.name: demo-api
+      spec.rules.0.backendRefs.0.port: 80
+
+count:
+  HTTPRoute: 1

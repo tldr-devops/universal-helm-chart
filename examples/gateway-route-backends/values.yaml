@@ -1,0 +1,74 @@
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+
+    routes:
+      http:
+        # one rule mixing every backend form; weight 0 must survive
+        weighted-ref:
+          parentRefs:
+            - name: gw
+              namespace: gateway-system
+              sectionName: https
+          hostnames:
+            - zero.example.com
+          rules:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /
+              backendRefs:
+                # chart shorthand: automatic service, named port -> number
+                - service:
+                    ref: default
+                  port: http
+                  weight: 0
+                # chart shorthand: root service, single port inferred
+                - service:
+                    ref: shared
+                  weight: 5
+                # chart shorthand: literal external service, numeric port
+                - service:
+                    name: external-svc
+                  port: 8443
+                  weight: 0
+                # native backendRef passes through (validated)
+                - kind: Service
+                  name: native-svc
+                  namespace: other-ns
+                  port: 443
+                  weight: 0
+        # route-level port shorthand with a literal backend service
+        literal-port:
+          parentRefs:
+            - name: gw
+              namespace: gateway-system
+          port: 8081
+          backend:
+            service:
+              name: literal-svc
+
+      tcp:
+        raw:
+          parentRefs:
+            - name: tcp-gw
+              sectionName: pg
+          rules:
+            - backendRefs:
+                - service:
+                    ref: shared
+                  port: 9000
+
+services:
+  shared:
+    selector:
+      app.kubernetes.io/name: api
+      app.kubernetes.io/instance: demo
+    ports:
+      sole:
+        port: 9000
+        targetPort: 9000

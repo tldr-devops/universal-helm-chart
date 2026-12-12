@@ -27,11 +27,6 @@ expect:
     fields:
       spec.storageClassName: standard
 
-  - kind: Ingress
-    name: demo-api-public
-    fields:
-      spec.tls.0.secretName: api-tls
-
   - kind: HTTPRoute
     name: demo-api-public
     fields:
@@ -65,7 +60,6 @@ count:
   ExternalSecret: 1
   SecretStore: 1
   PersistentVolumeClaim: 1
-  Ingress: 1
   HTTPRoute: 1
   HorizontalPodAutoscaler: 1
   PodDisruptionBudget: 1

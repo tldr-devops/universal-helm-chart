@@ -1,0 +1,10 @@
+expect:
+  - kind: GRPCRoute
+    name: demo-api-public
+    fields:
+      spec.parentRefs.0.name: gw
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: grpc
+      spec.parentRefs.0.port: 9090
+count:
+  GRPCRoute: 1

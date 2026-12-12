@@ -1,0 +1,21 @@
+expect:
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.template.spec.volumes.0.configMap.name: literal-config
+      spec.template.spec.volumes.1.persistentVolumeClaim.claimName: pre-existing-claim
+      spec.template.spec.volumes.2.persistentVolumeClaim.claimName: demo-api-ext
+
+  - kind: PersistentVolumeClaim
+    name: demo-api-ext
+    fields:
+      spec.resources.requests.storage: 3Gi
+      spec.accessModes.0: ReadWriteMany
+
+absent:
+  - kind: PersistentVolumeClaim
+    name: pre-existing-claim
+
+count:
+  Deployment: 1
+  PersistentVolumeClaim: 1

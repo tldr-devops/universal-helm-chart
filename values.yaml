@@ -79,7 +79,6 @@ configMaps: {}
 persistentVolumeClaims: {}
 services: {}
 serviceAccounts: {}
-ingresses: {}
 
 externalSecrets: {}
 secretStores: {}

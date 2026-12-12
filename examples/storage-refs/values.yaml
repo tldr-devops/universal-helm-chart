@@ -1,0 +1,20 @@
+apps:
+  api:
+    image: ghcr.io/example/api:1.4
+    mounts:
+      # literal pre-existing claim: passed through, no PVC is generated for it
+      data:
+        path: /data
+        pvc:
+          name: pre-existing-claim
+      # creation shorthand: implicit PVC named after the mount
+      ext:
+        path: /ext
+        pvc:
+          size: 3Gi
+          accessModes: [ReadWriteMany]
+      # literal ConfigMap name mount
+      cfg:
+        path: /etc/cfg
+        config:
+          name: literal-config

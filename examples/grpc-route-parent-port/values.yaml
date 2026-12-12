@@ -1,0 +1,15 @@
+apps:
+  api:
+    image: example/api:1.0
+    ports:
+      grpc: {containerPort: 9090, servicePort: 9090}
+    routes:
+      grpc:
+        public:
+          parentRefs:
+            - name: gw
+              namespace: gateway-system
+              sectionName: grpc
+              # quoted digit string must render as an integer port
+              port: "9090"
+          port: grpc

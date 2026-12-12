@@ -46,13 +46,18 @@ Usage: include "uchart.ptrGet" (dict "doc" $doc "pointer" "/spec/replicas")
 {{- define "uchart.ptrGet" -}}
 {{- $segs := splitList "/" (trimPrefix "/" .pointer) -}}
 {{- $cur := .doc -}}
+{{- $found := true -}}
 {{- range $s := $segs }}
-  {{- if empty $s }}{{ continue }}{{- end }}
-  {{- if kindIs "map" $cur }}{{- $cur = get $cur $s -}}
-  {{- else }}{{- $cur = nil -}}{{- end -}}
-  {{- if eq (printf "%v" $cur) "<nil>" }}{{ break }}{{- end }}
+  {{- if eq $s "" }}{{ continue }}{{ end }}
+  {{- $t := replace "~1" "/" $s -}}
+  {{- $t = replace "~0" "~" $t -}}
+  {{- if or (not (kindIs "map" $cur)) (not (hasKey $cur $t)) }}
+    {{- $found = false }}
+    {{- break }}
+  {{- end }}
+  {{- $cur = get $cur $t -}}
 {{- end -}}
-{{- if and (not (empty $cur)) (ne (printf "%v" $cur) "<nil>") }}{{ toYaml $cur }}{{ end -}}
+{{- if $found }}{{ toYaml $cur }}{{ end -}}
 {{- end -}}
 
 {{/*
@@ -61,9 +66,15 @@ Usage: include "uchart.applyOp" (dict "doc" $doc "op" $op)
 */}}
 {{- define "uchart.applyOp" -}}
 {{- $ctx := . -}}
+{{- if not (kindIs "map" $ctx.op) -}}
+{{- include "uchart.fail" (dict "msg" "json6902 operation must be a map with 'op' and 'path'") -}}
+{{- end -}}
 {{- $op := default dict $ctx.op -}}
 {{- $kind := toString (default "" (get $op "op")) -}}
 {{- $path := toString (default "" (get $op "path")) -}}
+{{- if eq $path "" -}}
+{{- include "uchart.fail" (dict "msg" (printf "json6902 %q: 'path' is required" $kind)) -}}
+{{- end -}}
 {{- $rawSegs := splitList "/" (trimPrefix "/" $path) -}}
 {{- /* unescape RFC-6901 tokens (~1 -> /, ~0 -> ~) */ -}}
 {{- $segs := list -}}
@@ -72,13 +83,17 @@ Usage: include "uchart.applyOp" (dict "doc" $doc "op" $op)
   {{- $t = replace "~0" "~" $t -}}
   {{- if ne $t "" }}{{- $segs = append $segs $t -}}{{- end -}}
 {{- end -}}
+{{- if eq (len $segs) 0 -}}
+{{- include "uchart.fail" (dict "msg" (printf "json6902 %q: path must address a map key (array/root ops unsupported)" $path)) -}}
+{{- end -}}
 {{- $leaf := last $segs -}}
 {{- $parentSegs := slice $segs 0 (sub (len $segs) 1) -}}
 {{- $parent := $ctx.doc -}}
 {{- range $s := $parentSegs }}
-  {{- if kindIs "map" $parent }}{{- $parent = get $parent $s -}}
-  {{- else }}{{- include "uchart.fail" (dict "msg" (printf "json6902 %q: intermediate segment %q does not address a map (array element ops unsupported)" $path $s)) -}}{{- end -}}
-  {{- if empty $parent }}{{ break }}{{- end }}
+  {{- if not (kindIs "map" $parent) }}{{- include "uchart.fail" (dict "msg" (printf "json6902 %q: intermediate segment %q does not address a map (array element ops unsupported)" $path $s)) -}}{{- end -}}
+  {{- if not (hasKey $parent $s) }}{{- include "uchart.fail" (dict "msg" (printf "json6902 %q: intermediate segment %q is missing (parent path must exist)" $path $s)) -}}{{- end -}}
+  {{- $parent = get $parent $s -}}
+  {{- if not (kindIs "map" $parent) }}{{- include "uchart.fail" (dict "msg" (printf "json6902 %q: intermediate segment %q does not address a map (array element ops unsupported)" $path $s)) -}}{{- end -}}
 {{- end -}}
 {{- if not (kindIs "map" $parent) -}}
 {{- include "uchart.fail" (dict "msg" (printf "json6902 %q: target parent is not a map (array element ops unsupported; use type: merge to replace lists)" $path)) -}}
@@ -92,10 +107,20 @@ Usage: include "uchart.applyOp" (dict "doc" $doc "op" $op)
 {{- end -}}
 {{- $_ := set $parent $leaf (get $op "value") -}}
 {{- else if eq $kind "remove" -}}
+{{- if not (hasKey $parent $leaf) -}}
+{{- include "uchart.fail" (dict "msg" (printf "json6902 remove: key %q missing at %s" $leaf $path)) -}}
+{{- end -}}
 {{- $_ := unset $parent $leaf -}}
 {{- else if or (eq $kind "copy") (eq $kind "move") -}}
-{{- $valYaml := include "uchart.ptrGet" (dict "doc" $ctx.doc "pointer" (toString (get $op "from"))) -}}
-{{- $_ := set $parent $leaf (default (get $op "value") (fromYaml $valYaml)) -}}
+{{- $from := toString (default "" (get $op "from")) -}}
+{{- if eq $from "" -}}
+{{- include "uchart.fail" (dict "msg" (printf "json6902 %s: 'from' is required" $kind)) -}}
+{{- end -}}
+{{- $valYaml := include "uchart.ptrGet" (dict "doc" $ctx.doc "pointer" $from) -}}
+{{- if eq (trim $valYaml) "" -}}
+{{- include "uchart.fail" (dict "msg" (printf "json6902 %s: source %q does not exist" $kind $from)) -}}
+{{- end -}}
+{{- $_ := set $parent $leaf (fromYaml $valYaml) -}}
 {{- if eq $kind "move" -}}{{- include "uchart.applyOp" (dict "doc" $ctx.doc "op" (dict "op" "remove" "path" (get $op "from"))) -}}{{- end -}}
 {{- else if eq $kind "test" -}}
 {{- $cur := trimSuffix "\n" (include "uchart.ptrGet" (dict "doc" $ctx.doc "pointer" $path)) -}}
@@ -126,9 +151,19 @@ Returns final YAML string. Unknown patch types fail loudly.
     {{- if empty $patch -}}
       {{- include "uchart.fail" (dict "msg" (printf "patches[%s]: merge patch body is empty" $ctx.logicalName)) -}}
     {{- end -}}
+    {{- if not (kindIs "map" $patch) -}}
+      {{- include "uchart.fail" (dict "msg" (printf "patches[%s]: merge patch body must be a map" $ctx.logicalName)) -}}
+    {{- end -}}
     {{- $doc = mergeOverwrite $doc ($patch | deepCopy) -}}
   {{- else if eq $ptype "json6902" -}}
-    {{- range $op := (get $p "patch" | default list) -}}
+    {{- $ops := get $p "patch" -}}
+    {{- if not (kindIs "slice" $ops) -}}
+      {{- include "uchart.fail" (dict "msg" (printf "patches[%s]: json6902 patch body must be a non-empty list of operations" $ctx.logicalName)) -}}
+    {{- end -}}
+    {{- if eq (len $ops) 0 -}}
+      {{- include "uchart.fail" (dict "msg" (printf "patches[%s]: json6902 patch body is empty" $ctx.logicalName)) -}}
+    {{- end -}}
+    {{- range $op := $ops -}}
       {{- include "uchart.applyOp" (dict "doc" $doc "op" $op) -}}
     {{- end -}}
   {{- else -}}

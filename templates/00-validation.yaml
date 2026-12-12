@@ -5,3 +5,9 @@ invalid types/keys/refs and name conflicts fail loudly and deterministically. */
 {{- $kind := default "Deployment" (get ($cfg | default dict) "type") -}}
 {{- include "uchart.validateApp" (dict "root" $ "appKey" $k "cfg" $cfg "kind" $kind) -}}
 {{- end -}}
+{{- /* Gateway routes over the merged (values + compose) app map, so
+       compose-derived routes are validated like apps.* routes. */ -}}
+{{- $allApps := fromYaml (include "uchart.allApps" .) -}}
+{{- range $k, $cfg := $allApps -}}
+{{- include "uchart.validateRouteGroups" (dict "root" $ "appKey" $k "cfg" $cfg) -}}
+{{- end -}}
