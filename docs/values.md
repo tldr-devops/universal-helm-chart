@@ -72,7 +72,7 @@ A consequence worth remembering on upgrade: dropping a key from a named map (e.g
 | `priorityClassName`, `runtimeClassName` | string | `""` | |
 | `terminationGracePeriodSeconds` | number | 30 | |
 | `allowClusterScopedResources` | bool | false | Gate for ClusterRole/Binding, ClusterSecretStore, ClusterIssuer, CiliumClusterwideNetworkPolicy |
-| `externalSecrets.apiVersion` | string | `external-secrets.io/v1beta1` | ESO API group version override |
+| `externalSecrets.apiVersion` | string | `external-secrets.io/v1` | API version shared by ExternalSecret, SecretStore, and ClusterSecretStore; override only when targeting older ESO CRDs |
 
 ## apps.<name> — workload
 

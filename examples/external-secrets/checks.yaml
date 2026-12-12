@@ -3,6 +3,7 @@ expect:
   - kind: ExternalSecret
     name: demo-api-database
     fields:
+      apiVersion: external-secrets.io/v1
       spec.refreshInterval: 1h
       spec.secretStoreRef.name: production
       spec.secretStoreRef.kind: ClusterSecretStore
@@ -14,12 +15,14 @@ expect:
   - kind: ExternalSecret
     name: demo-shared-api-key
     fields:
+      apiVersion: external-secrets.io/v1
       spec.refreshInterval: 15m
       spec.data.0.secretKey: key
 
   - kind: SecretStore
     name: demo-vault-inline
     fields:
+      apiVersion: external-secrets.io/v1
       spec.provider.vault.server: https://vault.example.com
 
   - kind: SealedSecret

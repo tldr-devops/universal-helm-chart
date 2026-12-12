@@ -1,0 +1,938 @@
+#!/usr/bin/env python3
+"""Validate every positive chart example against an isolated kind API server.
+
+Upstream CRDs are downloaded as data from their official GitHub releases or
+release tags. No integration controller or webhook is installed. Resources
+whose CRD version would require a conversion webhook are rejected explicitly.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.request import Request, urlopen
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+KUBECONFIG = "/tmp/universal-helm-chart-api-dry-run/kubeconfig"
+MIN_RELEASE_AGE = timedelta(hours=24)
+MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024
+API_USER_AGENT = "universal-helm-chart-api-dry-run"
+CILIUM_CRD_ROOT = "pkg/k8s/apis/cilium.io/client/crds"
+ARGO_CRD_ROOT = "manifests/crds"
+ARGO_CRD_FILES = frozenset(
+    {
+        "manifests/crds/application-crd.yaml",
+        "manifests/crds/applicationset-crd.yaml",
+        "manifests/crds/appproject-crd.yaml",
+    }
+)
+
+# Canonical source identities and permitted release assets/content paths.
+# A GitHub hostname alone is never sufficient to authorize a CRD source.
+OFFICIAL_REPOSITORIES = frozenset(
+    {
+        "kubernetes-sigs/gateway-api",
+        "cert-manager/cert-manager",
+        "external-secrets/external-secrets",
+        "bitnami/sealed-secrets",
+        "kedacore/keda",
+        "prometheus-operator/prometheus-operator",
+        "cilium/cilium",
+        "argoproj/argo-cd",
+    }
+)
+RELEASE_ASSETS = {
+    "kubernetes-sigs/gateway-api": frozenset({"experimental-install.yaml"}),
+    "cert-manager/cert-manager": frozenset({"cert-manager.crds.yaml"}),
+    "bitnami/sealed-secrets": frozenset({"controller.yaml"}),
+    "prometheus-operator/prometheus-operator": frozenset({"stripped-down-crds.yaml"}),
+}
+ESO_CRD_FILE = "deploy/crds/bundle.yaml"
+
+
+class KubernetesYamlLoader(yaml.SafeLoader):
+    """Safe YAML 1.2 scalar handling for Kubernetes CRD manifests."""
+
+
+KubernetesYamlLoader.yaml_implicit_resolvers = copy.deepcopy(yaml.SafeLoader.yaml_implicit_resolvers)
+for _first, _resolvers in list(KubernetesYamlLoader.yaml_implicit_resolvers.items()):
+    KubernetesYamlLoader.yaml_implicit_resolvers[_first] = [
+        (tag, pattern) for tag, pattern in _resolvers if tag != "tag:yaml.org,2002:bool"
+    ]
+KubernetesYamlLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool",
+    re.compile(r"^(?:true|false)$", re.IGNORECASE),
+    list("tTfF"),
+)
+KubernetesYamlLoader.add_constructor(
+    "tag:yaml.org,2002:value",
+    lambda loader, node: loader.construct_scalar(node),
+)
+
+
+class GateError(RuntimeError):
+    """A validation or trusted-source error that must fail the gate."""
+
+
+@dataclass(frozen=True)
+class Fixture:
+    name: str
+    namespace: str
+    manifest: bytes
+    documents: list[dict[str, Any]]
+
+
+def fail(message: str) -> None:
+    raise GateError(message)
+
+
+def validate_repository(repo: str) -> None:
+    if repo not in OFFICIAL_REPOSITORIES:
+        fail(f"repository is not in the exact official source allowlist: {repo}")
+
+
+def validate_contents_path(repo: str, path: str) -> None:
+    validate_repository(repo)
+    if repo == "external-secrets/external-secrets" and path == ESO_CRD_FILE:
+        return
+    if repo == "cilium/cilium" and (path == CILIUM_CRD_ROOT or path.startswith(CILIUM_CRD_ROOT + "/")):
+        return
+    if repo == "argoproj/argo-cd" and (path == ARGO_CRD_ROOT or path in ARGO_CRD_FILES):
+        return
+    fail(f"source path is not in the exact allowlist for {repo}: {path}")
+
+
+def validate_github_api_url(url: str) -> None:
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname != "api.github.com" or parsed.username or parsed.password:
+        fail("refusing GitHub API URL outside the official API origin")
+    parts = unquote(parsed.path).strip("/").split("/")
+    if len(parts) < 5 or parts[0] != "repos":
+        fail("refusing GitHub API endpoint outside the source allowlist")
+    repo = f"{parts[1]}/{parts[2]}"
+    validate_repository(repo)
+    endpoint = parts[3:]
+    if endpoint == ["releases", "latest"]:
+        if parsed.query or parsed.fragment:
+            fail(f"unexpected release query or fragment for {repo}")
+        return
+    if endpoint[0] == "contents":
+        path = "/".join(endpoint[1:])
+        validate_contents_path(repo, path)
+        query = parse_qs(parsed.query, strict_parsing=True)
+        if set(query) != {"ref"} or len(query["ref"]) != 1 or parsed.fragment:
+            fail(f"unexpected GitHub contents query for {repo}:{path}")
+        return
+    fail(f"GitHub API endpoint is not allowlisted for {repo}")
+
+
+def read_https(
+    url: str,
+    *,
+    allowed_hosts: set[str],
+    accept: str | None = None,
+    expected_final_path: str | None = None,
+) -> bytes:
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname not in allowed_hosts:
+        fail(f"refusing untrusted URL: {parsed.scheme}://{parsed.hostname or '<missing-host>'}")
+
+    headers = {"User-Agent": API_USER_AGENT}
+    if accept:
+        headers["Accept"] = accept
+    request = Request(url, headers=headers)
+    try:
+        with urlopen(request, timeout=60) as response:
+            final_url = urlsplit(response.geturl())
+            if final_url.hostname not in allowed_hosts:
+                fail(f"unexpected HTTPS redirect host: {final_url.hostname or '<missing-host>'}")
+            if expected_final_path is not None and unquote(final_url.path) != expected_final_path:
+                fail("unexpected redirected GitHub source path")
+            payload = response.read(MAX_DOWNLOAD_BYTES + 1)
+    except HTTPError as exc:
+        rate_limit = exc.headers.get("X-RateLimit-Remaining") if exc.headers else None
+        detail = f" (GitHub API remaining quota: {rate_limit})" if rate_limit is not None else ""
+        fail(f"upstream request failed with HTTP {exc.code}{detail}: {url}")
+    except URLError as exc:
+        fail(f"upstream request failed: {url} ({exc.reason})")
+
+    if len(payload) > MAX_DOWNLOAD_BYTES:
+        fail(f"upstream file exceeded {MAX_DOWNLOAD_BYTES} bytes: {url}")
+    return payload
+
+
+def github_json(url: str) -> Any:
+    validate_github_api_url(url)
+    body = read_https(
+        url,
+        allowed_hosts={"api.github.com"},
+        accept="application/vnd.github+json",
+    )
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError as exc:
+        fail(f"GitHub API returned invalid JSON for {url}: {exc}")
+
+
+def latest_release(repo: str) -> dict[str, Any]:
+    validate_repository(repo)
+    release = github_json(f"https://api.github.com/repos/{repo}/releases/latest")
+    if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+        fail(f"no latest stable release metadata for {repo}")
+    tag = release.get("tag_name")
+    published_at = release.get("published_at")
+    html_url = release.get("html_url", "")
+    if not isinstance(tag, str) or not tag or not isinstance(published_at, str):
+        fail(f"incomplete latest release metadata for {repo}")
+    release_page = urlsplit(html_url)
+    if (
+        release_page.scheme != "https"
+        or release_page.hostname != "github.com"
+        or release_page.path != f"/{repo}/releases/tag/{tag}"
+        or release_page.query
+        or release_page.fragment
+    ):
+        fail(f"unexpected release page for {repo}: {html_url}")
+
+    try:
+        published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        fail(f"invalid published_at for {repo}@{tag}: {exc}")
+    age = datetime.now(timezone.utc) - published.astimezone(timezone.utc)
+    if age < MIN_RELEASE_AGE:
+        fail(f"latest stable release {repo}@{tag} is less than 24 hours old; refusing it")
+
+    return release
+
+
+def release_asset(repo: str, release: dict[str, Any], asset_name: str) -> tuple[bytes, str]:
+    validate_repository(repo)
+    if repo == "kedacore/keda":
+        expected_asset = f"keda-{release['tag_name'].removeprefix('v')}-crds.yaml"
+        if asset_name != expected_asset:
+            fail(f"KEDA asset does not match the official release tag: {asset_name}")
+    elif asset_name not in RELEASE_ASSETS.get(repo, frozenset()):
+        fail(f"release asset is not in the exact source allowlist for {repo}: {asset_name}")
+    matches = [asset for asset in release.get("assets", []) if asset.get("name") == asset_name]
+    if len(matches) != 1:
+        fail(f"expected exactly one {asset_name!r} release asset for {repo}@{release['tag_name']}")
+    asset = matches[0]
+    digest = asset.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        fail(f"GitHub did not publish an expected SHA-256 digest for {repo}@{release['tag_name']} {asset_name}")
+
+    url = asset.get("browser_download_url", "")
+    parsed = urlsplit(url)
+    expected_path = f"/{repo}/releases/download/{release['tag_name']}/{asset_name}"
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "github.com"
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or unquote(parsed.path) != expected_path
+    ):
+        fail(f"unexpected release asset URL for {repo}@{release['tag_name']} {asset_name}")
+
+    payload = read_https(
+        url,
+        allowed_hosts={"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"},
+    )
+    actual = hashlib.sha256(payload).hexdigest()
+    expected = digest.removeprefix("sha256:")
+    if actual != expected:
+        fail(f"SHA-256 mismatch for {repo}@{release['tag_name']} {asset_name}")
+    return payload, actual
+
+
+def github_contents_url(repo: str, path: str, tag: str) -> str:
+    validate_contents_path(repo, path)
+    return (
+        f"https://api.github.com/repos/{repo}/contents/{quote(path, safe='/')}"
+        f"?ref={quote(tag, safe='')}"
+    )
+
+
+def raw_file(repo: str, tag: str, path: str, entry: dict[str, Any] | None = None) -> tuple[bytes, str]:
+    validate_contents_path(repo, path)
+    metadata = entry or github_json(github_contents_url(repo, path, tag))
+    expected_path = f"/{repo}/{tag}/{path}"
+    url = metadata.get("download_url", "")
+    parsed = urlsplit(url)
+    if (
+        metadata.get("type") != "file"
+        or metadata.get("path") != path
+        or parsed.scheme != "https"
+        or parsed.hostname != "raw.githubusercontent.com"
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or unquote(parsed.path) != expected_path
+    ):
+        fail(f"unexpected GitHub source metadata for {repo}@{tag}:{path}")
+
+    blob_sha = metadata.get("sha", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", blob_sha):
+        fail(f"missing Git blob identity for {repo}@{tag}:{path}")
+    payload = read_https(
+        url,
+        allowed_hosts={"raw.githubusercontent.com"},
+        expected_final_path=expected_path,
+    )
+    git_blob_sha = hashlib.sha1(b"blob " + str(len(payload)).encode() + b"\0" + payload).hexdigest()
+    if git_blob_sha != blob_sha:
+        fail(f"Git blob SHA-1 mismatch for {repo}@{tag}:{path}")
+    return payload, hashlib.sha256(payload).hexdigest()
+
+
+def flatten_documents(value: Any, source: str) -> list[dict[str, Any]]:
+    if not isinstance(value, dict):
+        fail(f"non-object YAML document in {source}")
+    if value.get("kind") == "List":
+        items = value.get("items")
+        if not isinstance(items, list):
+            fail(f"malformed Kubernetes List in {source}")
+        flattened: list[dict[str, Any]] = []
+        for item in items:
+            flattened.extend(flatten_documents(item, source))
+        return flattened
+    return [value]
+
+
+def parse_documents(payload: bytes, source: str) -> list[dict[str, Any]]:
+    try:
+        raw_docs = yaml.load_all(payload, Loader=KubernetesYamlLoader)
+        docs: list[dict[str, Any]] = []
+        for value in raw_docs:
+            if value is not None:
+                docs.extend(flatten_documents(value, source))
+        return docs
+    except yaml.YAMLError as error:
+        fail(f"invalid YAML in {source} ({type(error).__name__})")
+
+
+def check_group(group: str, accepted: set[str], source: str) -> None:
+    if group not in accepted:
+        fail(f"unexpected CRD API group {group!r} in {source}")
+
+
+def crds_from_payload(
+    payload: bytes,
+    source: str,
+    accepted_groups: set[str],
+    *,
+    allow_non_crd: bool = False,
+    allowed_non_crd: set[tuple[str, str]] | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    docs = parse_documents(payload, source)
+    crds = [doc for doc in docs if doc.get("kind") == "CustomResourceDefinition"]
+    non_crds = [doc for doc in docs if doc.get("kind") != "CustomResourceDefinition"]
+    ignored = [
+        f"{doc.get('kind', '<missing-kind>')}/{doc.get('metadata', {}).get('name', '<missing-name>')}"
+        for doc in non_crds
+    ]
+    if not crds:
+        fail(f"upstream source contained no CRDs: {source}")
+    if ignored and not allow_non_crd:
+        fail(f"expected a CRD-only upstream bundle but found non-CRD objects {', '.join(ignored)}: {source}")
+    if allowed_non_crd is not None:
+        unexpected = {
+            (doc.get("kind", ""), doc.get("metadata", {}).get("name", ""))
+            for doc in non_crds
+        } - allowed_non_crd
+        if unexpected:
+            fail(f"unexpected non-CRD objects in {source}: {sorted(unexpected)}")
+
+    for crd in crds:
+        spec = crd.get("spec", {})
+        metadata = crd.get("metadata", {})
+        name = metadata.get("name")
+        group = spec.get("group")
+        versions = spec.get("versions", [])
+        if not isinstance(name, str) or not isinstance(group, str) or not isinstance(versions, list):
+            fail(f"malformed CRD in {source}")
+        if crd.get("apiVersion") != "apiextensions.k8s.io/v1":
+            fail(f"unsupported CRD API version for {name}: {crd.get('apiVersion')!r}")
+        check_group(group, accepted_groups, source)
+        storage_versions = [version for version in versions if version.get("storage") is True]
+        if len(storage_versions) != 1:
+            fail(f"CRD {name} must declare exactly one storage version")
+        if not any(version.get("served") is True for version in versions):
+            fail(f"CRD {name} declares no served version")
+        conversion = spec.get("conversion") or {}
+        strategy = conversion.get("strategy", "None")
+        if strategy not in {"None", "Webhook"}:
+            fail(f"unknown conversion strategy {strategy!r} in CRD {name}")
+        if strategy == "Webhook":
+            print(
+                f"[conversion] CRD {name} declares a webhook; no conversion service/controller is installed; "
+                "only its storage version can be tested without conversion"
+            )
+    return crds, ignored
+
+
+def log_source(
+    label: str,
+    repo: str,
+    release: dict[str, Any],
+    source_url: str,
+    digest: str,
+    crds: list[dict[str, Any]],
+    ignored: list[str] | None = None,
+) -> None:
+    names = ",".join(sorted(crd["metadata"]["name"] for crd in crds))
+    omitted = sorted(ignored or [])
+    suffix = f" non_crd_objects_not_installed={','.join(omitted)}" if omitted else ""
+    print(
+        f"[crd-source] {label} {repo}@{release['tag_name']} "
+        f"published={release['published_at']} source={source_url} "
+        f"sha256={digest} crd_count={len(crds)} crds={names}{suffix}"
+    )
+
+
+def load_asset_crds(
+    label: str,
+    repo: str,
+    asset_name: str,
+    accepted_groups: set[str],
+    *,
+    allow_non_crd: bool = False,
+    allowed_non_crd: set[tuple[str, str]] | None = None,
+) -> list[dict[str, Any]]:
+    release = latest_release(repo)
+    payload, digest = release_asset(repo, release, asset_name)
+    source = f"https://github.com/{repo}/releases/download/{release['tag_name']}/{asset_name}"
+    crds, ignored = crds_from_payload(
+        payload,
+        source,
+        accepted_groups,
+        allow_non_crd=allow_non_crd,
+        allowed_non_crd=allowed_non_crd,
+    )
+    log_source(label, repo, release, source, digest, crds, ignored)
+    return crds
+
+
+def load_raw_crds(
+    label: str,
+    repo: str,
+    path: str,
+    accepted_groups: set[str],
+    *,
+    release: dict[str, Any] | None = None,
+    entry: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    release = release or latest_release(repo)
+    payload, digest = raw_file(repo, release["tag_name"], path, entry)
+    source = f"https://raw.githubusercontent.com/{repo}/{release['tag_name']}/{path}"
+    crds, ignored = crds_from_payload(payload, source, accepted_groups)
+    log_source(label, repo, release, source, digest, crds, ignored)
+    return release, crds
+
+
+def load_cilium_crds() -> list[dict[str, Any]]:
+    repo = "cilium/cilium"
+    release = latest_release(repo)
+    root = CILIUM_CRD_ROOT
+    pending = [root]
+    yaml_entries: list[dict[str, Any]] = []
+    while pending:
+        directory = pending.pop()
+        entries = github_json(github_contents_url(repo, directory, release["tag_name"]))
+        if not isinstance(entries, list):
+            fail(f"expected a GitHub file list for {repo}@{release['tag_name']}:{directory}")
+        for entry in entries:
+            if entry.get("type") == "dir":
+                pending.append(entry["path"])
+            elif entry.get("type") == "file" and entry.get("name", "").endswith(".yaml"):
+                yaml_entries.append(entry)
+    yaml_entries.sort(key=lambda entry: entry["path"])
+    if not yaml_entries:
+        fail(f"no CRD YAML files found below {repo}@{release['tag_name']}:{root}")
+
+    crds: list[dict[str, Any]] = []
+    for entry in yaml_entries:
+        path = entry["path"]
+        payload, digest = raw_file(repo, release["tag_name"], path, entry)
+        source = f"https://raw.githubusercontent.com/{repo}/{release['tag_name']}/{path}"
+        file_crds, ignored = crds_from_payload(payload, source, {"cilium.io"})
+        if len(file_crds) != 1 or ignored:
+            fail(f"expected exactly one CRD in Cilium source file: {source}")
+        log_source("Cilium", repo, release, source, digest, file_crds)
+        crds.extend(file_crds)
+    return crds
+
+
+def fetch_official_crds() -> list[dict[str, Any]]:
+    crds: list[dict[str, Any]] = []
+    crds.extend(
+        load_asset_crds(
+            "Gateway API experimental",
+            "kubernetes-sigs/gateway-api",
+            "experimental-install.yaml",
+            {"gateway.networking.k8s.io", "gateway.networking.x-k8s.io"},
+            allow_non_crd=True,
+            allowed_non_crd={
+                ("ValidatingAdmissionPolicy", "safe-upgrades.gateway.networking.k8s.io"),
+                ("ValidatingAdmissionPolicyBinding", "safe-upgrades.gateway.networking.k8s.io"),
+            },
+        )
+    )
+    crds.extend(
+        load_asset_crds(
+            "cert-manager",
+            "cert-manager/cert-manager",
+            "cert-manager.crds.yaml",
+            {"cert-manager.io", "acme.cert-manager.io"},
+        )
+    )
+    _, eso_crds = load_raw_crds(
+        "External Secrets Operator",
+        "external-secrets/external-secrets",
+        ESO_CRD_FILE,
+        {"external-secrets.io", "generators.external-secrets.io"},
+    )
+    crds.extend(eso_crds)
+    crds.extend(
+        load_asset_crds(
+            "Sealed Secrets",
+            "bitnami/sealed-secrets",
+            "controller.yaml",
+            {"bitnami.com"},
+            allow_non_crd=True,
+        )
+    )
+
+    keda_release = latest_release("kedacore/keda")
+    keda_asset = f"keda-{keda_release['tag_name'].removeprefix('v')}-crds.yaml"
+    keda_payload, keda_digest = release_asset("kedacore/keda", keda_release, keda_asset)
+    keda_source = f"https://github.com/kedacore/keda/releases/download/{keda_release['tag_name']}/{keda_asset}"
+    keda_crds, keda_ignored = crds_from_payload(
+        keda_payload,
+        keda_source,
+        {"keda.sh", "eventing.keda.sh"},
+    )
+    log_source("KEDA", "kedacore/keda", keda_release, keda_source, keda_digest, keda_crds, keda_ignored)
+    crds.extend(keda_crds)
+
+    crds.extend(
+        load_asset_crds(
+            "Prometheus Operator",
+            "prometheus-operator/prometheus-operator",
+            "stripped-down-crds.yaml",
+            {"monitoring.coreos.com"},
+        )
+    )
+    crds.extend(load_cilium_crds())
+
+    argo_repo = "argoproj/argo-cd"
+    argo_files = tuple(sorted(ARGO_CRD_FILES))
+    argo_release = latest_release(argo_repo)
+    argo_directory = github_json(github_contents_url(argo_repo, "manifests/crds", argo_release["tag_name"]))
+    if not isinstance(argo_directory, list):
+        fail(f"expected a GitHub file list for {argo_repo}@{argo_release['tag_name']}:manifests/crds")
+    argo_entries = {entry.get("path"): entry for entry in argo_directory if entry.get("type") == "file"}
+    for path in argo_files:
+        entry = argo_entries.get(path)
+        if entry is None:
+            fail(f"missing Argo CD CRD source at {argo_repo}@{argo_release['tag_name']}:{path}")
+        _, argo_crds = load_raw_crds(
+            "Argo CD",
+            argo_repo,
+            path,
+            {"argoproj.io"},
+            release=argo_release,
+            entry=entry,
+        )
+        crds.extend(argo_crds)
+
+    names: set[str] = set()
+    for crd in crds:
+        name = crd["metadata"]["name"]
+        if name in names:
+            fail(f"duplicate CRD name in official upstream sources: {name}")
+        names.add(name)
+    return crds
+
+
+def fixture_crd() -> dict[str, Any]:
+    """Schema for the repository's synthetic ExampleResource passthrough fixture."""
+    return {
+        "apiVersion": "apiextensions.k8s.io/v1",
+        "kind": "CustomResourceDefinition",
+        "metadata": {"name": "exampleresources.example.io"},
+        "spec": {
+            "group": "example.io",
+            "names": {
+                "kind": "ExampleResource",
+                "listKind": "ExampleResourceList",
+                "plural": "exampleresources",
+                "singular": "exampleresource",
+            },
+            "scope": "Namespaced",
+            "versions": [
+                {
+                    "name": "v1",
+                    "served": True,
+                    "storage": True,
+                    "schema": {
+                        "openAPIV3Schema": {
+                            "type": "object",
+                            "properties": {
+                                "spec": {
+                                    "type": "object",
+                                    "x-kubernetes-preserve-unknown-fields": True,
+                                }
+                            },
+                        }
+                    },
+                }
+            ],
+        },
+    }
+
+
+def crd_index(crds: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
+    index: dict[tuple[str, str], dict[str, Any]] = {}
+    for crd in crds:
+        spec = crd["spec"]
+        key = (spec["group"], spec["names"]["kind"])
+        if key in index:
+            fail(f"duplicate CRD group/kind {key[0]}/{key[1]}")
+        index[key] = crd
+    return index
+
+
+def validate_custom_resource_versions(
+    fixture_name: str,
+    documents: list[dict[str, Any]],
+    index: dict[tuple[str, str], dict[str, Any]],
+) -> None:
+    for doc in documents:
+        api_version = doc.get("apiVersion")
+        kind = doc.get("kind")
+        metadata = doc.get("metadata")
+        if not isinstance(api_version, str) or not isinstance(kind, str) or not isinstance(metadata, dict):
+            fail(f"{fixture_name}: rendered object lacks apiVersion, kind, or metadata")
+        if not (metadata.get("name") or metadata.get("generateName")):
+            fail(f"{fixture_name}: {kind} object lacks metadata.name/generateName")
+
+        group, version = api_version.split("/", 1) if "/" in api_version else ("", api_version)
+        crd = index.get((group, kind))
+        if crd is None:
+            continue
+        versions = {item["name"]: item for item in crd["spec"]["versions"]}
+        requested = versions.get(version)
+        if requested is None or requested.get("served") is not True:
+            served = sorted(name for name, item in versions.items() if item.get("served") is True)
+            fail(
+                f"{fixture_name}: {kind} requests unsupported {api_version}; "
+                f"CRD {crd['metadata']['name']} serves {', '.join(served)}"
+            )
+        storage = next(item["name"] for item in versions.values() if item.get("storage") is True)
+        conversion = crd["spec"].get("conversion") or {}
+        strategy = conversion.get("strategy", "None")
+        if strategy == "Webhook" and version != storage:
+            fail(
+                f"{fixture_name}: {kind} uses {api_version}, but CRD {crd['metadata']['name']} "
+                f"requires webhook conversion to storage version {storage}; no conversion webhook/controller "
+                "is installed, so this fixture is not treated as a successful dry-run"
+            )
+
+
+def serialize_crd_bundle(crds: list[dict[str, Any]]) -> bytes:
+    manifest = yaml.safe_dump_all(crds, sort_keys=False).encode("utf-8")
+    round_trip = parse_documents(manifest, "serialized CRD install bundle")
+    if round_trip != crds:
+        fail("CRD serialization round-trip changed parsed manifest data")
+    return manifest
+
+
+def positive_fixtures() -> list[tuple[str, Path]]:
+    if not EXAMPLES.is_dir():
+        fail("examples directory is missing")
+    directories = sorted(path for path in EXAMPLES.iterdir() if path.is_dir())
+    if not directories:
+        fail("no example fixture directories found")
+
+    fixtures: list[tuple[str, Path]] = []
+    excluded = 0
+    missing_values: list[str] = []
+    for directory in directories:
+        values = directory / "values.yaml"
+        if not values.is_file():
+            missing_values.append(directory.name)
+            continue
+        checks = directory / "checks.yaml"
+        if checks.is_file():
+            try:
+                checks_doc = yaml.safe_load(checks.read_text(encoding="utf-8")) or {}
+            except yaml.YAMLError as exc:
+                fail(f"invalid checks.yaml for {directory.name}: {exc}")
+            if not isinstance(checks_doc, dict):
+                fail(f"checks.yaml for {directory.name} must be a mapping")
+            if checks_doc.get("renderFailureMessage"):
+                excluded += 1
+                print(f"[fixture] excluded negative example={directory.name} (renderFailureMessage)")
+                continue
+        fixtures.append((directory.name, values))
+
+    if missing_values:
+        fail("example directories without values.yaml: " + ", ".join(missing_values))
+    if not fixtures:
+        fail("no positive example fixtures found")
+    print(f"[fixtures] positive={len(fixtures)} negative_excluded={excluded}")
+    return fixtures
+
+
+def render_fixtures(crds: list[dict[str, Any]]) -> list[Fixture]:
+    if not shutil.which("helm"):
+        fail("helm is not available on PATH")
+    index = crd_index(crds)
+    rendered: list[Fixture] = []
+    for name, values_path in positive_fixtures():
+        command = [
+            "helm",
+            "template",
+            "demo",
+            str(ROOT),
+            "-f",
+            str(values_path),
+            "--namespace",
+            "demo-ns",
+        ]
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        if result.returncode:
+            fail(f"helm template failed for positive example {name} (exit {result.returncode}); stderr omitted")
+        documents = parse_documents(result.stdout, f"rendered example {name}")
+        if not documents:
+            fail(f"helm template rendered zero Kubernetes objects for positive example {name}")
+        validate_custom_resource_versions(name, documents, index)
+
+        # Keep the Helm bytes intact; flattened documents define the expected result count.
+        rendered.append(Fixture(name, "demo-ns", result.stdout, documents))
+    print(f"[render] preflighted positive fixture manifests={len(rendered)}")
+    return rendered
+
+
+def docker_exec(
+    container_id: str,
+    args: list[str],
+    *,
+    stdin: bytes | None = None,
+    redact_stderr: bool = False,
+) -> bytes:
+    command = ["docker", "exec"]
+    if stdin is not None:
+        command.append("-i")
+    command.extend([container_id, *args])
+    result = subprocess.run(command, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    if result.returncode:
+        detail = "stderr omitted to avoid logging rendered values" if redact_stderr else result.stderr.decode("utf-8", "replace").strip()
+        fail(f"command in isolated DinD failed (exit {result.returncode}): {' '.join(args)}\n{detail}")
+    return result.stdout
+
+
+def kubectl_args(kubeconfig: str, *args: str) -> list[str]:
+    return ["/usr/local/bin/kubectl", "--kubeconfig", kubeconfig, *args]
+
+
+def verify_cluster(container_id: str, kubeconfig: str) -> None:
+    context = docker_exec(container_id, kubectl_args(kubeconfig, "config", "current-context")).decode().strip()
+    expected = "kind-uchart-api-dry-run"
+    if context != expected:
+        fail(f"expected isolated kind context {expected!r}, got {context!r}")
+    can_create = docker_exec(
+        container_id,
+        kubectl_args(kubeconfig, "auth", "can-i", "create", "namespaces"),
+    ).decode().strip()
+    if can_create != "yes":
+        fail("test kubeconfig did not authenticate with permission to create the isolated test namespace")
+    print(f"[cluster] authenticated context={context}; kubeconfig is isolated inside DinD")
+
+
+def apply_bundle(
+    container_id: str,
+    kubeconfig: str,
+    crds: list[dict[str, Any]],
+    manifest: bytes,
+) -> set[str]:
+    names = {crd["metadata"]["name"] for crd in crds}
+    result = docker_exec(
+        container_id,
+        kubectl_args(
+            kubeconfig,
+            "apply",
+            "--server-side",
+            "--validate=strict",
+            "--field-manager=universal-helm-chart-api-dry-run",
+            "-f",
+            "-",
+            "-o",
+            "name",
+        ),
+        stdin=manifest,
+    ).decode("utf-8", "replace")
+    output_lines = [line for line in result.splitlines() if line.strip()]
+    if len(output_lines) != len(names):
+        fail(f"CRD install output count mismatch: expected {len(names)}, got {len(output_lines)}")
+
+    docker_exec(
+        container_id,
+        kubectl_args(kubeconfig, "wait", "--for=condition=Established", "--timeout=180s", "crd", "--all"),
+    )
+    response = docker_exec(container_id, kubectl_args(kubeconfig, "get", "crd", "-o", "json"))
+    try:
+        actual = json.loads(response)
+    except json.JSONDecodeError as exc:
+        fail(f"kubectl returned invalid CRD state JSON: {exc}")
+    established = {
+        item.get("metadata", {}).get("name")
+        for item in actual.get("items", [])
+        if any(
+            condition.get("type") == "Established" and condition.get("status") == "True"
+            for condition in item.get("status", {}).get("conditions", [])
+        )
+    }
+    missing = names - established
+    if missing:
+        fail("CRDs did not become Established: " + ", ".join(sorted(missing)))
+    print(f"[crd-install] established={len(names)} (official plus local passthrough fixture)")
+    return names
+
+
+def ensure_namespace(container_id: str, kubeconfig: str, namespace: str) -> None:
+    present = docker_exec(
+        container_id,
+        kubectl_args(kubeconfig, "get", "namespace", namespace, "--ignore-not-found", "-o", "name"),
+    ).decode().strip()
+    if not present:
+        docker_exec(container_id, kubectl_args(kubeconfig, "create", "namespace", namespace))
+
+
+def server_dry_run(container_id: str, kubeconfig: str, fixtures: list[Fixture]) -> None:
+    namespaces = {"demo-ns"}
+    for fixture in fixtures:
+        for doc in fixture.documents:
+            namespace = doc.get("metadata", {}).get("namespace")
+            if isinstance(namespace, str) and namespace:
+                namespaces.add(namespace)
+    for namespace in sorted(namespaces):
+        ensure_namespace(container_id, kubeconfig, namespace)
+    print(f"[namespace] established={len(namespaces)} names={','.join(sorted(namespaces))}")
+
+    for fixture in fixtures:
+        expected = len(fixture.documents)
+        output = docker_exec(
+            container_id,
+            kubectl_args(
+                kubeconfig,
+                "apply",
+                "--server-side",
+                "--dry-run=server",
+                "--validate=strict",
+                "--field-manager=universal-helm-chart-api-dry-run",
+                "--namespace",
+                fixture.namespace,
+                "-f",
+                "-",
+                "-o",
+                "name",
+            ),
+            stdin=fixture.manifest,
+            redact_stderr=True,
+        ).decode("utf-8", "replace")
+        accepted = [line for line in output.splitlines() if line.strip()]
+        if len(accepted) != expected:
+            fail(
+                f"{fixture.name}: server dry-run returned {len(accepted)} resource results for "
+                f"{expected} rendered objects; no manifest is treated as skipped"
+            )
+        kinds = ",".join(f"{kind}={count}" for kind, count in sorted(Counter(doc["kind"] for doc in fixture.documents).items()))
+        print(f"[dry-run] example={fixture.name} objects={expected} kinds={kinds} mode=server,strict result=PASS")
+
+    for namespace in sorted(namespaces):
+        response = docker_exec(
+            container_id,
+            kubectl_args(
+                kubeconfig,
+                "get",
+                "pods,deployments,daemonsets,statefulsets,jobs,cronjobs,services",
+                "--namespace",
+                namespace,
+                "-o",
+                "json",
+            ),
+        )
+        try:
+            resources = json.loads(response).get("items", [])
+        except json.JSONDecodeError as exc:
+            fail(f"kubectl returned invalid post-dry-run resource state: {exc}")
+        if resources:
+            fail(f"server dry-run persisted workload/service objects in namespace {namespace}")
+    print("[persistence] no example workloads or Services were persisted; only CRDs and test namespaces exist")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dind-container", help="GitHub Actions DinD service container ID; required for a real API dry-run")
+    parser.add_argument("--kubeconfig", default=KUBECONFIG, help="kubeconfig path inside the DinD service container")
+    parser.add_argument(
+        "--preflight-only",
+        action="store_true",
+        help="fetch/verify CRDs and render/check fixtures without any Docker or Kubernetes calls",
+    )
+    args = parser.parse_args()
+
+    if args.preflight_only and args.dind_container:
+        parser.error("--preflight-only cannot be combined with --dind-container")
+    if not args.preflight_only and not args.dind_container:
+        parser.error("--dind-container is required unless --preflight-only is set")
+
+    try:
+        if not args.preflight_only:
+            verify_cluster(args.dind_container, args.kubeconfig)
+        official = fetch_official_crds()
+        local = fixture_crd()
+        all_crds = [*official, local]
+        crd_manifest = serialize_crd_bundle(all_crds)
+        local_text = yaml.safe_dump(local, sort_keys=False).encode("utf-8")
+        print(
+            f"[crd-source] local passthrough fixture source=tests/api_dry_run.py "
+            f"sha256={hashlib.sha256(local_text).hexdigest()} crd_count=1 crds=exampleresources.example.io"
+        )
+        fixtures = render_fixtures(all_crds)
+        if args.preflight_only:
+            print("[preflight] complete; no Docker, kubeconfig, cluster, namespace, or API calls were used")
+            return 0
+
+        apply_bundle(args.dind_container, args.kubeconfig, all_crds, crd_manifest)
+        server_dry_run(args.dind_container, args.kubeconfig, fixtures)
+        print(f"[api-dry-run] ALL POSITIVE FIXTURES PASSED count={len(fixtures)}")
+        return 0
+    except (GateError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"[api-dry-run] FAIL: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

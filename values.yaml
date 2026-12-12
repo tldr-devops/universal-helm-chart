@@ -62,6 +62,10 @@ global:
   #     ClusterSecretStore, ClusterIssuer, CiliumClusterwideNetworkPolicy, ...).
   allowClusterScopedResources: false
 
+  # -- ESO API version shared by ExternalSecret, SecretStore, and ClusterSecretStore.
+  externalSecrets:
+    apiVersion: external-secrets.io/v1
+
 # ---------------------------------------------------------------------------
 # Applications: one key = one workload / Pod template (not one container).
 # ---------------------------------------------------------------------------

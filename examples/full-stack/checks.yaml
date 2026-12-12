@@ -15,11 +15,13 @@ expect:
   - kind: ExternalSecret
     name: demo-api-database
     fields:
+      apiVersion: external-secrets.io/v1
       spec.secretStoreRef.kind: ClusterSecretStore
 
   - kind: SecretStore
     name: demo-production
     fields:
+      apiVersion: external-secrets.io/v1
       spec.provider.aws.region: eu-central-1
 
   - kind: PersistentVolumeClaim

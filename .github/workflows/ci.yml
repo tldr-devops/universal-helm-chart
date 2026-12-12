@@ -49,3 +49,131 @@ jobs:
           name: rendered-fixtures
           path: tests/.out/
           if-no-files-found: ignore
+
+  api-dry-run:
+    name: Kubernetes API dry-run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    # kind creates node containers inside this job-local DinD service. The
+    # upstream DinD image requires privileged mode, so keep this on an
+    # ephemeral GitHub-hosted runner with contents:read only, no repository or
+    # organization secrets, host path/socket mounts, or published service
+    # ports. Do not move to a shared/self-hosted runner without re-reviewing.
+    services:
+      dind:
+        image: docker:29.10.2-dind-alpine3.25@sha256:726af61591f25803f346bf425b929b3bba2a8210f5956bfa78a53e658762902f
+        env:
+          DOCKER_TLS_CERTDIR: /certs
+        options: >-
+          --privileged
+          --health-cmd "docker info >/dev/null"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Install PyYAML
+        run: python -m pip install PyYAML==6.0.3
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.19.0
+
+      - name: Download verified kind and kubectl binaries to job temp
+        run: |
+          set -Eeuo pipefail
+          tools="${RUNNER_TEMP}/api-tools"
+          mkdir -p "${tools}"
+
+          curl --fail --location --silent --show-error --retry 3 \
+            --connect-timeout 10 --max-time 120 \
+            "https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64" \
+            --output "${tools}/kind"
+          printf '%s  %s\n' \
+            'aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d' \
+            "${tools}/kind" | sha256sum --check
+
+          curl --fail --location --silent --show-error --retry 3 \
+            --connect-timeout 10 --max-time 120 \
+            "https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl" \
+            --output "${tools}/kubectl"
+          printf '%s  %s\n' \
+            'dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8' \
+            "${tools}/kubectl" | sha256sum --check
+
+          chmod 0755 "${tools}/kind" "${tools}/kubectl"
+          "${tools}/kind" version
+          "${tools}/kubectl" version --client --output=yaml
+          helm version --short
+          python -c "import yaml; print('PyYAML', yaml.__version__)"
+
+      - name: Copy verified tools into DinD service
+        env:
+          DIND_CONTAINER_ID: ${{ job.services.dind.id }}
+        run: |
+          set -Eeuo pipefail
+          tools="${RUNNER_TEMP}/api-tools"
+          docker cp "${tools}/kind" "${DIND_CONTAINER_ID}:/usr/local/bin/kind"
+          docker cp "${tools}/kubectl" "${DIND_CONTAINER_ID}:/usr/local/bin/kubectl"
+          docker exec "${DIND_CONTAINER_ID}" chmod 0755 /usr/local/bin/kind /usr/local/bin/kubectl
+          test "$(docker exec "${DIND_CONTAINER_ID}" sha256sum /usr/local/bin/kind | cut -d ' ' -f 1)" = \
+            aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+          test "$(docker exec "${DIND_CONTAINER_ID}" sha256sum /usr/local/bin/kubectl | cut -d ' ' -f 1)" = \
+            dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
+          docker exec "${DIND_CONTAINER_ID}" /usr/local/bin/kind version
+          docker exec "${DIND_CONTAINER_ID}" /usr/local/bin/kubectl version --client --output=yaml
+          docker exec "${DIND_CONTAINER_ID}" docker version
+          docker exec "${DIND_CONTAINER_ID}" docker info --format 'CgroupVersion={{.CgroupVersion}}'
+
+      - name: Create and select authenticated isolated kind kubeconfig
+        env:
+          DIND_CONTAINER_ID: ${{ job.services.dind.id }}
+        run: |
+          set -Eeuo pipefail
+          kubeconfig=/tmp/universal-helm-chart-api-dry-run/kubeconfig
+          docker exec "${DIND_CONTAINER_ID}" mkdir -p /tmp/universal-helm-chart-api-dry-run
+          docker exec "${DIND_CONTAINER_ID}" env KIND_EXPERIMENTAL_PROVIDER=docker \
+            /usr/local/bin/kind create cluster \
+              --name uchart-api-dry-run \
+              --image 'kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5' \
+              --wait 120s \
+              --kubeconfig "${kubeconfig}"
+          docker exec "${DIND_CONTAINER_ID}" /usr/local/bin/kubectl \
+            --kubeconfig "${kubeconfig}" config use-context kind-uchart-api-dry-run
+          context="$(docker exec "${DIND_CONTAINER_ID}" /usr/local/bin/kubectl \
+            --kubeconfig "${kubeconfig}" config current-context)"
+          test "${context}" = kind-uchart-api-dry-run
+          authenticated="$(docker exec "${DIND_CONTAINER_ID}" /usr/local/bin/kubectl \
+            --kubeconfig "${kubeconfig}" auth can-i create namespaces)"
+          test "${authenticated}" = yes
+          docker exec "${DIND_CONTAINER_ID}" /usr/local/bin/kubectl \
+            --kubeconfig "${kubeconfig}" version --output=yaml
+          printf 'Selected isolated context: %s (create namespaces: %s)\n' "${context}" "${authenticated}"
+
+      - name: Strict server dry-run of all positive fixtures
+        env:
+          DIND_CONTAINER_ID: ${{ job.services.dind.id }}
+        run: python tests/api_dry_run.py --dind-container "${DIND_CONTAINER_ID}"
+
+      - name: Delete kind cluster from DinD
+        if: always()
+        env:
+          DIND_CONTAINER_ID: ${{ job.services.dind.id }}
+        run: |
+          set -Eeuo pipefail
+          if docker exec "${DIND_CONTAINER_ID}" test -x /usr/local/bin/kind; then
+            docker exec "${DIND_CONTAINER_ID}" env KIND_EXPERIMENTAL_PROVIDER=docker \
+              /usr/local/bin/kind delete cluster --name uchart-api-dry-run
+          fi
