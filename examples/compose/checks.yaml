@@ -6,9 +6,10 @@ expect:
       spec.template.spec.containers.0.image: nginx:1.27
       # healthcheck -> livenessProbe
       spec.template.spec.containers.0.livenessProbe.exec.command.0: curl
-      spec.template.spec.containers.0.livenessProbe.periodSeconds: 10s
+      spec.template.spec.containers.0.livenessProbe.periodSeconds: 10
+      spec.template.spec.containers.0.livenessProbe.timeoutSeconds: 5
       spec.template.spec.containers.0.livenessProbe.failureThreshold: 3
-      spec.template.spec.containers.0.livenessProbe.initialDelaySeconds: 15s
+      spec.template.spec.containers.0.livenessProbe.initialDelaySeconds: 15
       # published ports become named ports with automatic Service
       spec.template.spec.containers.0.ports.0.name: t443
       spec.template.spec.containers.0.ports.1.name: t80

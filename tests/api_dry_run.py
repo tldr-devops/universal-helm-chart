@@ -920,25 +920,40 @@ def server_dry_run(container_id: str, kubeconfig: str, fixtures: list[Fixture]) 
 
     for fixture in fixtures:
         expected = len(fixture.documents)
-        output = docker_exec(
-            container_id,
-            kubectl_args(
-                kubeconfig,
-                "apply",
-                "--server-side",
-                "--dry-run=server",
-                "--validate=strict",
-                "--field-manager=universal-helm-chart-api-dry-run",
-                "--namespace",
-                fixture.namespace,
-                "-f",
-                "-",
-                "-o",
-                "name",
-            ),
-            stdin=fixture.manifest,
-            redact_stderr=True,
-        ).decode("utf-8", "replace")
+        # Fixtures reaching this loop were render-preflighted and version-
+        # validated in render_fixtures(); identify the fixture (flushed)
+        # before its dry-run so a failure names the case in progress.
+        # Neither raw stderr nor the manifest is ever printed here.
+        print(
+            f"[dry-run] example={fixture.name} objects={expected} "
+            "mode=server,strict result=STARTED",
+            flush=True,
+        )
+        try:
+            output = docker_exec(
+                container_id,
+                kubectl_args(
+                    kubeconfig,
+                    "apply",
+                    "--server-side",
+                    "--dry-run=server",
+                    "--validate=strict",
+                    "--field-manager=universal-helm-chart-api-dry-run",
+                    "--namespace",
+                    fixture.namespace,
+                    "-f",
+                    "-",
+                    "-o",
+                    "name",
+                ),
+                stdin=fixture.manifest,
+                redact_stderr=True,
+            ).decode("utf-8", "replace")
+        except GateError as exc:
+            # redact_stderr=True guarantees exc carries no raw stderr or
+            # rendered values; add only the fixture context and fail
+            # closed (never skip this case).
+            fail(f"{fixture.name}: server dry-run failed; stderr and manifest omitted ({exc})")
         accepted = [line for line in output.splitlines() if line.strip()]
         if len(accepted) != expected:
             fail(

@@ -1,0 +1,1 @@
+renderFailureMessage: 'healthcheck.interval: invalid duration "10x"'

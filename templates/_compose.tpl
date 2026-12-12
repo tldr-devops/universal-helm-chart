@@ -43,6 +43,58 @@ Usage: $cms := fromYaml (include "uchart.allConfigMaps" .)
 {{- end -}}
 
 {{/*
+Compose healthcheck duration -> whole Kubernetes probe seconds.
+Usage: int (include "uchart.composeDurationSeconds" (dict "service" $n
+        "field" "interval" "value" $v "min" 1))
+Accepted: a bare integer (seconds) or a composite duration of integer
+h/m/s components (e.g. "30s", "1m30s"). Fractional / sub-second units
+and unknown units are rejected rather than rounded, because probe
+fields are integer seconds and silently changing the timing would be
+wrong. Values below "min" are likewise rejected.
+*/}}
+{{- define "uchart.composeDurationSeconds" -}}
+{{- $ctx := . -}}
+{{- $str := toString $ctx.value -}}
+{{- /* Integral float64 values (how Helm may surface YAML numbers) stringify
+       in exponent form (2147483647 -> "2.147483647e+09"); render them as
+       plain integers first. Non-integral floats keep their decimal form
+       and are rejected by the grammar below. */ -}}
+{{- if and (kindIs "float64" $ctx.value) (eq $ctx.value (float64 (int $ctx.value))) -}}
+  {{- $str = printf "%d" (int $ctx.value) -}}
+{{- end -}}
+{{- $secs := 0 -}}
+{{- $valid := false -}}
+{{- $maxSecs := 2147483647 -}}
+{{- if regexMatch "^[0-9]+$" $str -}}
+  {{- $secs = atoi $str -}}
+  {{- $valid = true -}}
+{{- else if regexMatch "^([0-9]+[hms])+$" $str -}}
+  {{- $valid = true -}}
+  {{- range $part := regexFindAll "[0-9]+[hms]" $str -1 -}}
+    {{- $num := atoi (regexReplaceAll "[hms]$" $part "") -}}
+    {{- $unit := regexReplaceAll "^[0-9]+" $part "" -}}
+    {{- $mult := 1 -}}
+    {{- if eq $unit "h" }}{{- $mult = 3600 -}}
+    {{- else if eq $unit "m" }}{{- $mult = 60 -}}
+    {{- end -}}
+    {{- /* Bound component and running sum BEFORE multiplying/adding:
+           otherwise a huge component (e.g. 1147797409030816545h) wraps
+           int64 arithmetic to a small positive value (16) that would
+           pass the final range check below. */ -}}
+    {{- if gt $num (int (div (sub $maxSecs $secs) $mult)) -}}
+      {{- $valid = false -}}
+    {{- else -}}
+      {{- $secs = int (add $secs (mul $num $mult)) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if or (not $valid) (lt $secs (int $ctx.min)) (gt $secs $maxSecs) -}}
+  {{- include "uchart.fail" (dict "msg" (printf "compose.services.%s.healthcheck.%s: invalid duration %q (expected integer seconds or a duration using h/m/s units, e.g. \"30s\" or \"1m30s\", of at least %d second(s))" $ctx.service $ctx.field $str $ctx.min)) -}}
+{{- end -}}
+{{- $secs -}}
+{{- end -}}
+
+{{/*
 Translate ONE compose service into an internal app configuration.
 Usage: include "uchart.composeApp" (dict "root" $ "name" $n "svc" $svcCfg)
 */}}
@@ -195,10 +247,10 @@ Usage: include "uchart.composeApp" (dict "root" $ "name" $n "svc" $svcCfg)
   {{- if kindIs "string" $test }}{{- $_ := set $probe "exec" (dict "command" (list "sh" "-c" $test)) -}}
   {{- else if and (gt (len $test) 0) (eq (index $test 0) "CMD-SHELL") }}{{- $_ := set $probe "exec" (dict "command" (list "sh" "-c" (index $test 1))) -}}
   {{- else }}{{- $_ := set $probe "exec" (dict "command" (slice $test 1)) -}}{{- end }}
-  {{- with (get $hc "interval") }}{{- $_ := set $probe "periodSeconds" . }}{{- end }}
-  {{- with (get $hc "timeout") }}{{- $_ := set $probe "timeoutSeconds" . }}{{- end }}
+  {{- if hasKey $hc "interval" }}{{- $_ := set $probe "periodSeconds" (int (include "uchart.composeDurationSeconds" (dict "service" $ctx.name "field" "interval" "value" (get $hc "interval") "min" 1))) }}{{- end }}
+  {{- if hasKey $hc "timeout" }}{{- $_ := set $probe "timeoutSeconds" (int (include "uchart.composeDurationSeconds" (dict "service" $ctx.name "field" "timeout" "value" (get $hc "timeout") "min" 1))) }}{{- end }}
   {{- with (get $hc "retries") }}{{- $_ := set $probe "failureThreshold" . }}{{- end }}
-  {{- with (get $hc "start_period") }}{{- $_ := set $probe "initialDelaySeconds" . }}{{- end }}
+  {{- if hasKey $hc "start_period" }}{{- $_ := set $probe "initialDelaySeconds" (int (include "uchart.composeDurationSeconds" (dict "service" $ctx.name "field" "start_period" "value" (get $hc "start_period") "min" 0))) }}{{- end }}
   {{- $_ := set $app "probes" (dict "liveness" $probe) -}}
 {{- end -}}
 
