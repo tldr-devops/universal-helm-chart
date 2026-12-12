@@ -9,8 +9,10 @@ whose CRD version would require a conversion webhook are rejected explicitly.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import hashlib
+import io
 import json
 import os
 import re
@@ -805,18 +807,22 @@ def render_fixtures(crds: list[dict[str, Any]]) -> list[Fixture]:
     return rendered
 
 
-def docker_exec(
+def _docker_exec_completed(
     container_id: str,
     args: list[str],
     *,
     stdin: bytes | None = None,
-    redact_stderr: bool = False,
-) -> bytes:
+) -> subprocess.CompletedProcess[bytes]:
+    """Run one command in the DinD container without classifying its output.
+
+    This is the single subprocess seam for docker_exec and for the
+    per-document diagnostic below; the mocked regression patches it.
+    """
     command = ["docker", "exec"]
     if stdin is not None:
         command.append("-i")
     command.extend([container_id, *args])
-    result = subprocess.run(
+    return subprocess.run(
         command,
         input=stdin,
         stdout=subprocess.PIPE,
@@ -824,6 +830,16 @@ def docker_exec(
         env=subprocess_environment(),
         check=False,
     )
+
+
+def docker_exec(
+    container_id: str,
+    args: list[str],
+    *,
+    stdin: bytes | None = None,
+    redact_stderr: bool = False,
+) -> bytes:
+    result = _docker_exec_completed(container_id, args, stdin=stdin)
     if result.returncode:
         detail = "stderr omitted to avoid logging rendered values" if redact_stderr else result.stderr.decode("utf-8", "replace").strip()
         fail(f"command in isolated DinD failed (exit {result.returncode}): {' '.join(args)}\n{detail}")
@@ -907,6 +923,105 @@ def ensure_namespace(container_id: str, kubeconfig: str, namespace: str) -> None
         docker_exec(container_id, kubectl_args(kubeconfig, "create", "namespace", namespace))
 
 
+_VALID_KIND = re.compile(r"[A-Za-z][A-Za-z0-9]*")
+
+
+def _validated_kind(doc: dict[str, Any]) -> str | None:
+    """Return the kind only when it is a plain identifier safe to log.
+
+    Rendered kinds are already type-checked by
+    validate_custom_resource_versions(); re-validating here means a
+    diagnostic line can never interpolate arbitrary document text
+    (newlines, punctuation, or values) into the log.
+    """
+    kind = doc.get("kind") if isinstance(doc, dict) else None
+    if isinstance(kind, str) and len(kind) <= 63 and _VALID_KIND.fullmatch(kind):
+        return kind
+    return None
+
+
+def _categorize_dry_run_failure(returncode: int, stderr: bytes) -> str:
+    """Map a failed dry-run to one fixed category; stderr is never returned.
+
+    The raw stderr may embed rendered values, so it is inspected only
+    internally and discarded. Every return value below is a literal
+    from this closed set.
+    """
+    if returncode in {125, 126, 127}:
+        # docker exec itself failed (daemon error / not executable /
+        # binary missing inside DinD), not a kubectl apply verdict.
+        return "executor-failed"
+    text = stderr.decode("utf-8", "replace").lower()
+    if "error validating" in text or "validationerror" in text or "is invalid" in text:
+        return "validation-failed"
+    if "not found" in text or "no kind is registered" in text or "could not find" in text:
+        return "not-found"
+    if "forbidden" in text:
+        return "forbidden"
+    if "already exists" in text:
+        return "already-exists"
+    if "conflict" in text or "has been modified" in text:
+        return "conflict"
+    return "apply-failed"
+
+
+def _server_dry_run_args(kubeconfig: str, namespace: str) -> list[str]:
+    return kubectl_args(
+        kubeconfig,
+        "apply",
+        "--server-side",
+        "--dry-run=server",
+        "--validate=strict",
+        "--field-manager=universal-helm-chart-api-dry-run",
+        "--namespace",
+        namespace,
+        "-f",
+        "-",
+        "-o",
+        "name",
+    )
+
+
+def _diagnostic_finding(index: int, doc: dict[str, Any], category: str) -> str:
+    kind = _validated_kind(doc)
+    if kind is None:
+        return f"doc_index={index} category={category}"
+    return f"doc_index={index} kind={kind} category={category}"
+
+
+def _diagnose_individual_dry_runs(
+    container_id: str,
+    kubeconfig: str,
+    fixture: Fixture,
+) -> list[str]:
+    """Repeat each rendered document as its own strict server dry-run.
+
+    Returns one finding per individually failing document, built only
+    from the document index, a re-validated kind, and a fixed category
+    from _categorize_dry_run_failure. Raw stderr and document values
+    are never included, and a failure to run a diagnostic document is
+    reported as a fixed category rather than raised, so this helper
+    can never mask the authoritative batch failure.
+    """
+    findings: list[str] = []
+    args = _server_dry_run_args(kubeconfig, fixture.namespace)
+    for index, doc in enumerate(fixture.documents):
+        try:
+            payload = yaml.safe_dump(doc, sort_keys=False).encode("utf-8")
+            result = _docker_exec_completed(container_id, args, stdin=payload)
+        except (OSError, subprocess.TimeoutExpired, yaml.YAMLError, TypeError, ValueError):
+            findings.append(_diagnostic_finding(index, doc, "executor-unavailable"))
+            continue
+        if result.returncode:
+            category = _categorize_dry_run_failure(result.returncode, result.stderr)
+            findings.append(_diagnostic_finding(index, doc, category))
+            continue
+        accepted = [line for line in result.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
+        if len(accepted) != 1:
+            findings.append(_diagnostic_finding(index, doc, "unexpected-result-count"))
+    return findings
+
+
 def server_dry_run(container_id: str, kubeconfig: str, fixtures: list[Fixture]) -> None:
     namespaces = {"demo-ns"}
     for fixture in fixtures:
@@ -932,28 +1047,32 @@ def server_dry_run(container_id: str, kubeconfig: str, fixtures: list[Fixture]) 
         try:
             output = docker_exec(
                 container_id,
-                kubectl_args(
-                    kubeconfig,
-                    "apply",
-                    "--server-side",
-                    "--dry-run=server",
-                    "--validate=strict",
-                    "--field-manager=universal-helm-chart-api-dry-run",
-                    "--namespace",
-                    fixture.namespace,
-                    "-f",
-                    "-",
-                    "-o",
-                    "name",
-                ),
+                _server_dry_run_args(kubeconfig, fixture.namespace),
                 stdin=fixture.manifest,
                 redact_stderr=True,
             ).decode("utf-8", "replace")
-        except GateError as exc:
-            # redact_stderr=True guarantees exc carries no raw stderr or
-            # rendered values; add only the fixture context and fail
-            # closed (never skip this case).
-            fail(f"{fixture.name}: server dry-run failed; stderr and manifest omitted ({exc})")
+        except GateError:
+            # The batch result is authoritative and stays a failure even
+            # if every individual document then passes (e.g. an
+            # inter-document conflict only the batch can see). The
+            # diagnostic only adds, per document, a validated kind/doc
+            # index and a fixed category; it never logs raw stderr or
+            # rendered values, which redact_stderr=True already kept
+            # out of the batch failure.
+            try:
+                findings = _diagnose_individual_dry_runs(container_id, kubeconfig, fixture)
+            except (GateError, OSError, subprocess.TimeoutExpired, yaml.YAMLError, TypeError, ValueError):
+                diagnostic = "diagnostic=unavailable category=executor-unavailable"
+            else:
+                if findings:
+                    diagnostic = "individual dry-run failures: " + "; ".join(findings)
+                else:
+                    diagnostic = f"diagnostic: all {expected} individual documents passed"
+            print(f"[dry-run-diagnostic] example={fixture.name} {diagnostic}", flush=True)
+            fail(
+                f"{fixture.name}: server dry-run failed; batch failure retained as authoritative; "
+                f"stderr and manifest omitted; {diagnostic}"
+            )
         accepted = [line for line in output.splitlines() if line.strip()]
         if len(accepted) != expected:
             fail(
@@ -983,6 +1102,135 @@ def server_dry_run(container_id: str, kubeconfig: str, fixtures: list[Fixture]) 
         if resources:
             fail(f"server dry-run persisted workload/service objects in namespace {namespace}")
     print("[persistence] no example workloads or Services were persisted; only CRDs and test namespaces exist")
+
+
+def self_test_dry_run_diagnostic() -> None:
+    """Mocked batch-failure diagnostic regression; no cluster/Docker/network.
+
+    A sentinel value stands in for a rendered secret/password and a
+    second sentinel for raw kubectl stderr detail. Both are embedded
+    in the fake stderr and in document values: neither may appear in
+    captured stdout or in the GateError message. The batch failure
+    must remain authoritative even when every individual document
+    passes on its own. A wrong implementation that leaked stderr or
+    let the diagnostic override the batch verdict would fail here.
+    """
+    from unittest.mock import patch
+
+    module = sys.modules[__name__]
+    secret_sentinel = "sentinel-secret-value-do-not-log"
+    stderr_sentinel = "sentinel-stderr-detail-do-not-log"
+    invalid_kind = f"{secret_sentinel}\n{stderr_sentinel}"
+    documents: list[dict[str, Any]] = [
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": "cfg", "namespace": "demo-ns"},
+            "data": {"password": secret_sentinel},
+        },
+        {
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "metadata": {"name": "job", "namespace": "demo-ns"},
+            "spec": {"template": {"spec": {"containers": [{"name": "c", "image": "i", "env": [{"name": "PW", "value": secret_sentinel}]}]}}},
+        },
+        {
+            "apiVersion": "v1",
+            "kind": invalid_kind,
+            "metadata": {"name": "odd", "namespace": "demo-ns"},
+        },
+    ]
+    fixture = Fixture(
+        name="compose-diagnostic",
+        namespace="demo-ns",
+        manifest=b"batch-manifest-sentinel",
+        documents=documents,
+    )
+    calls: list[tuple[list[str], bytes | None]] = []
+    individual_failures = {"Job", invalid_kind}
+
+    def fake_completed(
+        container_id: str,
+        args: list[str],
+        *,
+        stdin: bytes | None = None,
+    ) -> subprocess.CompletedProcess[bytes]:
+        calls.append((list(args), stdin))
+        if "namespace" in args and "get" in args:
+            return subprocess.CompletedProcess(args, 0, stdout=b"namespace/demo-ns\n", stderr=b"")
+        if stdin == fixture.manifest:
+            detail = f"error validating data: {secret_sentinel} {stderr_sentinel}".encode()
+            return subprocess.CompletedProcess(args, 1, stdout=b"", stderr=detail)
+        if stdin is None:
+            return subprocess.CompletedProcess(args, 0, stdout=b"", stderr=b"")
+        doc = yaml.safe_load(stdin)
+        if doc.get("kind") in individual_failures:
+            if doc.get("kind") == "Job":
+                detail = f"Job demo/job is invalid: {secret_sentinel} {stderr_sentinel}".encode()
+            else:
+                detail = f"forbidden: {secret_sentinel} {stderr_sentinel}".encode()
+            return subprocess.CompletedProcess(args, 1, stdout=b"", stderr=detail)
+        return subprocess.CompletedProcess(args, 0, stdout=b"one-result\n", stderr=b"")
+
+    def run_batch() -> tuple[str, str]:
+        captured = io.StringIO()
+        message = ""
+        with patch.object(module, "_docker_exec_completed", side_effect=fake_completed):
+            with contextlib.redirect_stdout(captured):
+                try:
+                    server_dry_run("fake-container", "/fake/kubeconfig", [fixture])
+                except GateError as exc:
+                    message = str(exc)
+                else:
+                    fail("dry-run diagnostic regression accepted a failed batch dry-run")
+        return captured.getvalue(), message
+
+    printed, message = run_batch()
+    combined = printed + message
+    if secret_sentinel in combined or stderr_sentinel in combined:
+        fail("dry-run diagnostic regression leaked a sentinel value or raw stderr detail")
+    if "batch failure retained as authoritative" not in message:
+        fail("dry-run diagnostic regression did not retain the batch failure as authoritative")
+    if "doc_index=1 kind=Job category=validation-failed" not in message:
+        fail("dry-run diagnostic regression did not report the failing Job by index, kind, and category")
+    if "doc_index=2 category=forbidden" not in message:
+        fail("dry-run diagnostic regression did not report the invalid-kind document by index and category")
+    if "kind=ConfigMap" in message:
+        fail("dry-run diagnostic regression reported a passing document as a failure")
+
+    individual_calls = [
+        (args, stdin)
+        for args, stdin in calls
+        if stdin is not None and stdin != fixture.manifest
+    ]
+    if len(individual_calls) != len(documents):
+        fail("dry-run diagnostic regression did not repeat every document individually")
+    for args, stdin in individual_calls:
+        if not {"--server-side", "--dry-run=server", "--validate=strict"} <= set(args):
+            fail("dry-run diagnostic regression did not use a strict server dry-run per document")
+        if not isinstance(yaml.safe_load(stdin), dict):
+            fail("dry-run diagnostic regression did not send a single document per diagnostic call")
+
+    if _categorize_dry_run_failure(125, b"") != "executor-failed":
+        fail("dry-run diagnostic regression misclassified an executor failure")
+    if _categorize_dry_run_failure(1, f"opaque failure {secret_sentinel}".encode()) != "apply-failed":
+        fail("dry-run diagnostic regression misclassified an opaque apply failure")
+    if _validated_kind({"kind": invalid_kind}) is not None or _validated_kind({"kind": "Job"}) != "Job":
+        fail("dry-run diagnostic regression did not validate kinds before reporting them")
+
+    # Batch failure is authoritative even when every document passes alone.
+    individual_failures.clear()
+    calls.clear()
+    printed, message = run_batch()
+    combined = printed + message
+    if secret_sentinel in combined or stderr_sentinel in combined:
+        fail("dry-run diagnostic regression leaked a sentinel when all individual documents passed")
+    if "batch failure retained as authoritative" not in message:
+        fail("dry-run diagnostic regression let passing individual documents override the batch failure")
+    if "all 3 individual documents passed" not in message:
+        fail("dry-run diagnostic regression did not report that all individual documents passed")
+
+    print("[dry-run-diagnostic-regression] per-document strict diagnostic, fixed categories, batch authoritative PASS")
 
 
 def self_test_auth_boundaries() -> None:
@@ -1079,6 +1327,11 @@ def main() -> int:
         help="run the offline dummy-token credential-boundary regression",
     )
     parser.add_argument(
+        "--self-test-dry-run-diagnostic",
+        action="store_true",
+        help="run the offline mocked per-document dry-run diagnostic regression",
+    )
+    parser.add_argument(
         "--preflight-only",
         action="store_true",
         help="fetch/verify CRDs and render/check fixtures without any Docker or Kubernetes calls",
@@ -1086,9 +1339,14 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.self_test_auth:
-        if args.preflight_only or args.dind_container:
-            parser.error("--self-test-auth cannot be combined with --preflight-only or --dind-container")
+        if args.preflight_only or args.dind_container or args.self_test_dry_run_diagnostic:
+            parser.error("--self-test-auth cannot be combined with --preflight-only, --dind-container, or --self-test-dry-run-diagnostic")
         self_test_auth_boundaries()
+        return 0
+    if args.self_test_dry_run_diagnostic:
+        if args.preflight_only or args.dind_container:
+            parser.error("--self-test-dry-run-diagnostic cannot be combined with --preflight-only or --dind-container")
+        self_test_dry_run_diagnostic()
         return 0
     if args.preflight_only and args.dind_container:
         parser.error("--preflight-only cannot be combined with --dind-container")
