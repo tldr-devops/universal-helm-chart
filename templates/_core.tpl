@@ -168,6 +168,11 @@ Usage: include "uchart.pvcSpec" (dict "root" $ "logicalName" $key "pvc" $cfg)
 {{- end -}}
 {{- $am := get $pvc "accessModes" -}}
 {{- if empty $am -}}{{- $am = get $pvc "accessMode" -}}{{- end -}}
+{{- /* accessModes is required by the API server; shorthand claims (incl. implicit Compose volumes) default to ReadWriteOnce unless accessMode(s) or overrides.spec.accessModes set one explicitly */ -}}
+{{- if empty $am -}}
+{{- $ovSpec := get (default dict (get $pvc "overrides")) "spec" | default dict -}}
+{{- if empty (get $ovSpec "accessModes") -}}{{- $am = list "ReadWriteOnce" -}}{{- end -}}
+{{- end -}}
 {{- $sc := default (default "" $g.storageClass) (toString (default "" (get $pvc "storageClass"))) -}}
 {{- $spec := dict -}}
 {{- if $am -}}{{- $_ := set $spec "accessModes" (ternary (list $am) $am (kindIs "string" $am)) -}}{{- end -}}

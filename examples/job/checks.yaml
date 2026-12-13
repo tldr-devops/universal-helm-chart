@@ -10,6 +10,9 @@ expect:
       spec.template.spec.restartPolicy: Never
       spec.template.spec.containers.0.command.0: /app/migrate
       spec.template.spec.containers.0.env.0.valueFrom.configMapKeyRef.name: demo-migrate-target
+      # ordinary Jobs omit the chart selector; the Job controller generates one
+      spec.selector: null
+      spec.manualSelector: null
 
   - kind: Job
     name: demo-index-rebuild
@@ -20,8 +23,18 @@ expect:
       spec.backoffLimitPerIndex: 1
       spec.maxFailedIndexes: 2
       spec.template.spec.initContainers.0.name: wait-db
+      spec.selector: null
+      spec.manualSelector: null
+
+  - kind: Job
+    name: demo-manual-migrate
+    fields:
+      spec.manualSelector: true
+      spec.selector.matchLabels.app.kubernetes.io/name: manual-migrate
+      spec.selector.matchLabels.app.kubernetes.io/instance: demo
+      spec.template.spec.restartPolicy: Never
 
 count:
-  Job: 2
+  Job: 3
   ConfigMap: 1
 security: true

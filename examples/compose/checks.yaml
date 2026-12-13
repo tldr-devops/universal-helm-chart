@@ -17,6 +17,9 @@ expect:
       spec.template.spec.containers.0.resources.requests.cpu: 100m
       # named volume -> implicit PVC mount
       spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-web-cache
+      # Deployment selector is unaffected by the Job selector omission
+      spec.selector.matchLabels.app.kubernetes.io/name: web
+      spec.selector.matchLabels.app.kubernetes.io/instance: demo
 
   - kind: Service
     name: demo-web
@@ -38,6 +41,14 @@ expect:
     name: demo-web-cache
     fields:
       spec.resources.requests.storage: 10Gi
+      # implicit Compose claims default to ReadWriteOnce (accessModes is required)
+      spec.accessModes.0: ReadWriteOnce
+
+  - kind: PersistentVolumeClaim
+    name: demo-api-data
+    fields:
+      spec.resources.requests.storage: 10Gi
+      spec.accessModes.0: ReadWriteOnce
 
   - kind: ConfigMap
     name: demo-app-config
@@ -61,12 +72,18 @@ expect:
       # volumeMounts sorted: cfg-app-config, data, sec-db-password
       spec.template.spec.containers.0.volumeMounts.0.mountPath: /etc/compose/app-config
       spec.template.spec.containers.0.volumeMounts.2.mountPath: /run/secrets/db_password
+      # Job derived from Compose likewise omits the chart selector by default
+      spec.selector: null
+      spec.manualSelector: null
 
   - kind: CronJob
     name: demo-migration
     fields:
       spec.schedule: "0 4 * * *"
       spec.jobTemplate.spec.template.spec.restartPolicy: OnFailure
+      # CronJob jobTemplate carries no chart selector (controller-generated)
+      spec.jobTemplate.spec.selector: null
+      spec.jobTemplate.spec.manualSelector: null
 
 count:
   Deployment: 1
@@ -74,3 +91,4 @@ count:
   CronJob: 1
   Service: 2
   ConfigMap: 1
+  PersistentVolumeClaim: 2

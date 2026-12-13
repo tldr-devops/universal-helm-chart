@@ -30,6 +30,13 @@ apps:
         image: busybox:1.36
         command: [sh, -c, "until nc -z postgres 5432; do sleep 2; done"]
 
+  manual-migrate:
+    type: Job
+    image: ghcr.io/example/api:1.4
+    # explicit opt-in: emit the stable chart selector with manualSelector
+    manualSelector: true
+    command: [/app/migrate]
+
 configMaps:
   migrate-target:
     data:

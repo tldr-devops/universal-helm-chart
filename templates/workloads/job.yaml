@@ -9,6 +9,6 @@
     "specExtra" (fromYaml (include "uchart.pick" (dict "cfg" $cfg
       "fields" (list "backoffLimit" "completions" "parallelism" "completionMode"
                      "ttlSecondsAfterFinished" "activeDeadlineSeconds" "suspend"
-                     "backoffLimitPerIndex" "maxFailedIndexes"))))) }}
+                     "manualSelector" "backoffLimitPerIndex" "maxFailedIndexes"))))) }}
 {{- end }}
 {{- end }}

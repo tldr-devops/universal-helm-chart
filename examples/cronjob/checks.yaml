@@ -10,6 +10,9 @@ expect:
       spec.successfulJobsHistoryLimit: 3
       spec.failedJobsHistoryLimit: 1
       spec.jobTemplate.spec.template.spec.restartPolicy: Never
+      # no chart selector inside jobTemplate.spec (controller-generated)
+      spec.jobTemplate.spec.selector: null
+      spec.jobTemplate.spec.manualSelector: null
 
   - kind: CronJob
     name: demo-report
@@ -21,6 +24,8 @@ expect:
       spec.jobTemplate.spec.ttlSecondsAfterFinished: 86400
       spec.jobTemplate.spec.activeDeadlineSeconds: 3600
       spec.jobTemplate.spec.template.spec.containers.0.command.1: --monthly
+      spec.jobTemplate.spec.selector: null
+      spec.jobTemplate.spec.manualSelector: null
 
 count:
   CronJob: 2

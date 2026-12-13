@@ -120,7 +120,10 @@ the first template action, otherwise the separator glues to the document.
 {{- $_ := set $doc "kind" $ctx.kind -}}
 {{- $_ := set $doc "metadata" (fromYaml (include "uchart.objectMeta" (dict "root" $ctx.root "name" (include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey)) "logicalName" $ctx.appKey "component" $ctx.appKey "annotations" (get $cfg "annotations")))) -}}
 {{- $merged := dict -}}
+{{- /* Job: omit the stable chart selector by default — the Job controller generates a unique selector (batch.kubernetes.io/controller-uid) and the API server rejects a chart selector unless manualSelector is set. Emit it only for an explicit manualSelector opt-in. Deployment/StatefulSet/DaemonSet always keep their selector. */ -}}
+{{- if or (ne $ctx.kind "Job") (get $cfg "manualSelector") -}}
 {{- $_ := set $merged "selector" (dict "matchLabels" (fromYaml (include "uchart.selectorLabels" (dict "root" $ctx.root "name" $ctx.appKey)))) -}}
+{{- end -}}
 {{- $anns := mustDeepCopy (default dict (get $cfg "podAnnotations")) -}}
 {{- $ck := include "uchart.configChecksum" (dict "root" $ctx.root "appKey" $ctx.appKey "cfg" $cfg) -}}
 {{- if $ck }}{{- $_ := set $anns "checksum/config" $ck }}{{- end -}}

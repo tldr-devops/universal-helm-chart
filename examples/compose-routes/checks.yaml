@@ -18,6 +18,7 @@ expect:
     name: demo-web-cache
     fields:
       spec.resources.requests.storage: 10Gi
+      spec.accessModes.0: ReadWriteOnce
 
 count:
   Deployment: 1
