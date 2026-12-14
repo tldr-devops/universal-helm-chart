@@ -83,9 +83,11 @@ GITHUB_API_TOKEN = take_workflow_github_token()
 
 
 def subprocess_environment() -> dict[str, str]:
-    """Keep the API credential out of helm/docker and any future child process."""
+    """Keep credentials and ambient cluster selection out of child processes."""
     environment = os.environ.copy()
     environment.pop(API_TOKEN_ENV, None)
+    environment.pop("KUBECONFIG", None)
+    environment.pop("USE_EXISTING_CLUSTER", None)
     return environment
 
 
@@ -807,6 +809,36 @@ def render_fixtures(crds: list[dict[str, Any]]) -> list[Fixture]:
     return rendered
 
 
+def prepare_inputs() -> tuple[list[dict[str, Any]], bytes, list[Fixture]]:
+    """Resolve the same official CRDs and positive fixtures used by the DinD gate."""
+    official = fetch_official_crds()
+    local = fixture_crd()
+    all_crds = [*official, local]
+    crd_manifest = serialize_crd_bundle(all_crds)
+    local_text = yaml.safe_dump(local, sort_keys=False).encode("utf-8")
+    print(
+        f"[crd-source] local passthrough fixture source=tests/api_dry_run.py "
+        f"sha256={hashlib.sha256(local_text).hexdigest()} crd_count=1 crds=exampleresources.example.io"
+    )
+    fixtures = render_fixtures(all_crds)
+    return all_crds, crd_manifest, fixtures
+
+
+def envtest_payload(crds: list[dict[str, Any]], fixtures: list[Fixture]) -> dict[str, Any]:
+    """Make an in-memory JSON handoff; callers must not log rendered values."""
+    return {
+        "crds": crds,
+        "fixtures": [
+            {
+                "name": fixture.name,
+                "namespace": fixture.namespace,
+                "documents": fixture.documents,
+            }
+            for fixture in fixtures
+        ],
+    }
+
+
 def _docker_exec_completed(
     container_id: str,
     args: list[str],
@@ -1332,6 +1364,11 @@ def main() -> int:
         help="run the offline mocked per-document dry-run diagnostic regression",
     )
     parser.add_argument(
+        "--prepare-json",
+        action="store_true",
+        help="emit verified positive fixtures and official CRDs as JSON for the Go envtest runner",
+    )
+    parser.add_argument(
         "--preflight-only",
         action="store_true",
         help="fetch/verify CRDs and render/check fixtures without any Docker or Kubernetes calls",
@@ -1339,15 +1376,29 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.self_test_auth:
-        if args.preflight_only or args.dind_container or args.self_test_dry_run_diagnostic:
-            parser.error("--self-test-auth cannot be combined with --preflight-only, --dind-container, or --self-test-dry-run-diagnostic")
+        if args.preflight_only or args.dind_container or args.self_test_dry_run_diagnostic or args.prepare_json:
+            parser.error("--self-test-auth cannot be combined with other modes")
         self_test_auth_boundaries()
         return 0
     if args.self_test_dry_run_diagnostic:
-        if args.preflight_only or args.dind_container:
-            parser.error("--self-test-dry-run-diagnostic cannot be combined with --preflight-only or --dind-container")
+        if args.preflight_only or args.dind_container or args.prepare_json:
+            parser.error("--self-test-dry-run-diagnostic cannot be combined with other modes")
         self_test_dry_run_diagnostic()
         return 0
+    if args.prepare_json:
+        if args.preflight_only or args.dind_container:
+            parser.error("--prepare-json cannot be combined with --preflight-only or --dind-container")
+        try:
+            # Keep source/render progress out of the machine-readable payload.
+            # The Go runner captures the JSON in memory and never logs object values.
+            with contextlib.redirect_stdout(sys.stderr):
+                crds, _, fixtures = prepare_inputs()
+            json.dump(envtest_payload(crds, fixtures), sys.stdout, separators=(",", ":"), default=str, allow_nan=False)
+            sys.stdout.write("\n")
+            return 0
+        except (GateError, OSError, subprocess.TimeoutExpired, TypeError, ValueError) as exc:
+            print(f"[api-dry-run] FAIL: {exc}", file=sys.stderr)
+            return 1
     if args.preflight_only and args.dind_container:
         parser.error("--preflight-only cannot be combined with --dind-container")
     if not args.preflight_only and not args.dind_container:
@@ -1356,16 +1407,7 @@ def main() -> int:
     try:
         if not args.preflight_only:
             verify_cluster(args.dind_container, args.kubeconfig)
-        official = fetch_official_crds()
-        local = fixture_crd()
-        all_crds = [*official, local]
-        crd_manifest = serialize_crd_bundle(all_crds)
-        local_text = yaml.safe_dump(local, sort_keys=False).encode("utf-8")
-        print(
-            f"[crd-source] local passthrough fixture source=tests/api_dry_run.py "
-            f"sha256={hashlib.sha256(local_text).hexdigest()} crd_count=1 crds=exampleresources.example.io"
-        )
-        fixtures = render_fixtures(all_crds)
+        all_crds, crd_manifest, fixtures = prepare_inputs()
         if args.preflight_only:
             print("[preflight] complete; no Docker, kubeconfig, cluster, namespace, or API calls were used")
             return 0

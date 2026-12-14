@@ -14,6 +14,8 @@ apps:
             - ipBlock:
                 cidr: 10.0.0.0/8
           ports: [http]
+        # ports-only rule: no from -> all sources on http
+        - ports: [http]
       egress:
         - toApp: backend
           ports: [postgres]
@@ -21,6 +23,8 @@ apps:
             - ipBlock:
                 cidr: 0.0.0.0/0
           ports: [53]
+        # ports-only rule: no to -> all destinations on 53
+        - ports: [53]
 
   backend:
     image: postgres:16

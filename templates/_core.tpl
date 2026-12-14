@@ -201,13 +201,13 @@ metadata:
   name: {{ $ctx.name }}
   namespace: {{ include "uchart.namespace" $ctx.root }}
   labels:
-    {{- include "uchart.labels" (dict "root" $ctx.root "name" $ctx.logicalName) | nindent 2 }}
-annotations:
+    {{- include "uchart.labels" (dict "root" $ctx.root "name" $ctx.logicalName) | nindent 4 }}
+  annotations:
 {{- $anns := mergeOverwrite (mustDeepCopy ($g.annotations | default dict)) (default dict (get ($ctx.pvc | default dict) "annotations")) }}
 {{- if $anns }}
-  {{- toYaml $anns | nindent 2 }}
+    {{- toYaml $anns | nindent 4 }}
 {{- else }}
-  {}
+    {}
 {{- end }}
 spec:
   {{- include "uchart.pvcSpec" (dict "root" $ctx.root "logicalName" $ctx.logicalName "pvc" $ctx.pvc) | nindent 2 }}

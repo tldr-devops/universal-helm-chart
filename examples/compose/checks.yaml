@@ -43,6 +43,10 @@ expect:
       spec.resources.requests.storage: 10Gi
       # implicit Compose claims default to ReadWriteOnce (accessModes is required)
       spec.accessModes.0: ReadWriteOnce
+      # claim labels and annotations belong inside metadata
+      metadata.labels.app.kubernetes.io/name: cache
+      metadata.labels.app.kubernetes.io/instance: demo
+      metadata.annotations: {}
 
   - kind: PersistentVolumeClaim
     name: demo-api-data

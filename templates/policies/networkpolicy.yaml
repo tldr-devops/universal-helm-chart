@@ -59,9 +59,19 @@ Usage: include "uchart.npRuleBody" (dict "root" $ "rule" $rule
 {{- $r := default dict $ctx.rule -}}
 {{- $key := ternary "from" "to" (eq $ctx.direction "ingress") -}}
 {{- $peers := get $r $key -}}
-{{- if empty $peers -}}{{- $peers = list $r -}}{{- end }}
-from:
+{{- if empty $peers }}
+{{- /* Implicit peer shorthand (fromApp/toApp/podSelector/...): the rule
+       itself is the peer, minus rule-level keys. A ports-only rule leaves
+       no peer, so it must render no from/to section at all. */ -}}
+{{- $peer := mustDeepCopy $r -}}
+{{- $_ := unset $peer "ports" -}}
+{{- $_ := unset $peer $key -}}
+{{- if not (empty $peer) }}{{- $peers = list $peer -}}{{- end }}
+{{- end }}
+{{- if not (empty $peers) }}
+{{ $key }}:
 {{ include "uchart.npPeersList" (dict "root" $ctx.root "peers" $peers) }}
+{{- end }}
 {{- with (get $r "ports") }}
 ports:
 {{ include "uchart.npPortsList" (dict "ports" .) }}

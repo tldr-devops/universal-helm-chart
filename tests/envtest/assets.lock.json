@@ -1,0 +1,16 @@
+{
+  "envtest": {
+    "version": "1.37.0",
+    "url": "https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-v1.37.0/envtest-v1.37.0-linux-amd64.tar.gz",
+    "sha256": "f03faedfc68d2a78cee5cb02618bb44e7f67044f4c5fc957f72d3307fda61a9c",
+    "max_bytes": 83886080,
+    "files": ["etcd", "kube-apiserver", "kubectl"]
+  },
+  "helm": {
+    "version": "3.19.0",
+    "url": "https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz",
+    "sha256": "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496",
+    "max_bytes": 33554432,
+    "file": "linux-amd64/helm"
+  }
+}

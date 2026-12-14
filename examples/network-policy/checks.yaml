@@ -7,9 +7,15 @@ expect:
       spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: backend
       spec.ingress.0.ports.0.port: http
       spec.ingress.1.from.0.ipBlock.cidr: 10.0.0.0/8
-      spec.egress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: backend
+      # ports-only ingress: no from peer section (null = absent), ports only
+      spec.ingress.2.from: null
+      spec.ingress.2.ports.0.port: http
+      spec.egress.0.to.0.podSelector.matchLabels.app.kubernetes.io/name: backend
       spec.egress.0.ports.0.port: postgres
       spec.egress.1.ports.0.port: 53
+      # ports-only egress: no to peer section (null = absent), ports only
+      spec.egress.2.to: null
+      spec.egress.2.ports.0.port: 53
 
   - kind: NetworkPolicy
     name: demo-backend-strict

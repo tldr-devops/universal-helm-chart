@@ -39,6 +39,7 @@ ciliumClusterwideNetworkPolicies:
       nodeSelector:
         matchLabels:
           kubernetes.io/os: linux
+      ingress: []
 
 argocd:
   applications:
