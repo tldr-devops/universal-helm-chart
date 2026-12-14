@@ -259,7 +259,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "${RELEASE_TAG}" "dist/${CHART_PACKAGE}" \
-            --verify-tag --title "${RELEASE_TAG}" --generate-notes
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "${RELEASE_TAG}" --generate-notes
 
       - name: Logout from GHCR
         if: always()
