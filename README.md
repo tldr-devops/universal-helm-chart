@@ -6,7 +6,7 @@
 A single, dependency-free Helm chart for describing and deploying **arbitrary application stacks** on Kubernetes — from one small container to complex multi-component systems — without forking the chart.
 
 - **Helm (client):** `>=3.8.0`
-- **Kubernetes (cluster):** `>=1.25.0-0` (chart `kubeVersion` in [`Chart.yaml`](Chart.yaml), which is `0.1.0` in this checkout)
+- **Kubernetes (cluster):** `>=1.25.0-0` (chart `kubeVersion` in [`Chart.yaml`](Chart.yaml), which is `1.0.0` in this checkout)
 - **License:** Apache-2.0
 
 From a local checkout (the chart is the repository root; use the extracted directory name instead if you unpacked a package):
@@ -24,7 +24,7 @@ helm install my-release oci://ghcr.io/tldr-devops/charts/universal-app \
   --version <pinned-version> -f my-values.yaml --namespace apps --create-namespace
 ```
 
-`<pinned-version>` is a placeholder: use the exact `Chart.yaml` version of a published release (for example `0.1.0` only after the corresponding `v0.1.0` tag has been published by the release workflow in §15). Do not omit `--version`: Helm then resolves the latest version the registry returns. See §13 for render, upgrade, rollback, and diagnosis commands.
+`<pinned-version>` is a placeholder: use the exact `Chart.yaml` version of a published release (for example `1.0.0` only after the corresponding `v1.0.0` tag has been published by the release workflow in §15). Do not omit `--version`: Helm then resolves the latest version the registry returns. See §13 for render, upgrade, rollback, and diagnosis commands.
 
 ### Prerequisites: chart vs platform
 
