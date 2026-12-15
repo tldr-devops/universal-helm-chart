@@ -1,5 +1,24 @@
 # Canonical full-stack application (plan §70): one compact values file that
 # exercises the whole chart surface without repeating Kubernetes boilerplate.
+#
+# Installable: no, not as-is — this is a detailed render scenario. The api
+# image (example/api:1.4, prefixed by global.imageRegistry) is a placeholder
+# that does not exist publicly. To install a real deployment from this shape
+# you must first: point api.image at a real image listening on 8080/9090;
+# pre-create Secret `existing-db-creds` (key `password`) in the release
+# namespace — the cleanup CronJob references it literally and the chart
+# never generates a plaintext Secret value; provide Gateway `public` in
+# namespace gateway-system for the HTTPRoute; install the External Secrets
+# operator with a pre-existing ClusterSecretStore named `production` (this
+# example/chart renders none for that ref — the store must carry its own
+# AWS Secrets Manager auth for eu-central-1 and hold key
+# `production/database`, property `password`); provide StorageClass
+# `standard` for the PVC; and run the Prometheus operator for the
+# ServiceMonitor. Contents: Deployment api (HTTPRoute + PVC + chart-managed
+# ExternalSecret), Deployment frontend (the app api's NetworkPolicy
+# `fromApp: frontend` ingress peer resolves to), plus CronJob cleanup using
+# a pre-existing Secret with the public busybox:1.36 fixture image (echo
+# exits 0).
 global:
   imageRegistry: ghcr.io
   storageClass: standard
@@ -12,6 +31,18 @@ global:
         - ALL
 
 apps:
+  # Peer app for api's NetworkPolicy ingress `fromApp: frontend` below:
+  # the selector (app.kubernetes.io/name=frontend, instance=<release>) only
+  # matches pods this app renders, so the pair stays coherent in one file.
+  # Real public image, fully-qualified like cleanup's busybox (short names
+  # would be prefixed by global.imageRegistry into nonexistent ghcr.io/*).
+  frontend:
+    image: docker.io/library/nginx:1.27
+    ports:
+      http:
+        containerPort: 80
+        servicePort: 80
+
   api:
     replicas: 3
 
@@ -102,10 +133,27 @@ apps:
     serviceAccount:
       automountServiceAccountToken: false
 
-secretStores:
-  production:
-    spec:
-      provider:
-        aws:
-          service: SecretsManager
-          region: eu-central-1
+  cleanup:
+    type: CronJob
+    schedule: "0 3 * * *"
+    concurrencyPolicy: Forbid
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 1
+    # fully-qualified: global.imageRegistry (ghcr.io) would otherwise prefix
+    # the short busybox:1.36 fixture name into the nonexistent ghcr.io/busybox
+    image: docker.io/library/busybox:1.36
+    command: [echo, cleanup]
+    env:
+      # pre-existing Secret in the release namespace (see header); the chart
+      # references it by literal name and generates no Secret value itself
+      DATABASE_PASSWORD:
+        secret:
+          name: existing-db-creds
+          key: password
+
+# Deliberately no secretStores:/clusterSecretStores: block here:
+# api.secrets.database references the pre-existing ClusterSecretStore
+# `production` by literal name (see header), and secretStoreRef is passed
+# through unchanged while a chart-rendered store would be named
+# <release>-production — an in-file store would render unused and satisfy
+# no ref. Provide the ClusterSecretStore (with its AWS auth) yourself.

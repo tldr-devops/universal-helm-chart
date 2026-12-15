@@ -6,7 +6,7 @@
 A single, dependency-free Helm chart for describing and deploying **arbitrary application stacks** on Kubernetes — from one small container to complex multi-component systems — without forking the chart.
 
 - **Helm (client):** `>=3.8.0`
-- **Kubernetes (cluster):** `>=1.25.0-0` (chart `kubeVersion` in [`Chart.yaml`](Chart.yaml), which is `1.0.0` in this checkout)
+- **Kubernetes (cluster):** `>=1.25.0-0` (chart `kubeVersion` in [`Chart.yaml`](Chart.yaml); the chart itself is `1.0.0` in this checkout)
 - **License:** Apache-2.0
 
 From a local checkout (the chart is the repository root; use the extracted directory name instead if you unpacked a package):
@@ -25,6 +25,8 @@ helm install my-release oci://ghcr.io/tldr-devops/charts/universal-app \
 ```
 
 `<pinned-version>` is a placeholder: use the exact `Chart.yaml` version of a published release (for example `1.0.0` only after the corresponding `v1.0.0` tag has been published by the release workflow in §15). Do not omit `--version`: Helm then resolves the latest version the registry returns. See §13 for render, upgrade, rollback, and diagnosis commands.
+
+**Start from a runnable example:** [`examples/deployment/values.yaml`](examples/deployment/values.yaml) is a single installable Deployment (nginx plus its automatic Service) that renders and installs from a checkout root with `-f examples/deployment/values.yaml` — the end-to-end walkthrough (render first, then install) is §18, and the full example catalogue with per-example prerequisites is §17. Every example there is exercised by `./tests/run-tests.sh` (§14).
 
 ### Prerequisites: chart vs platform
 
@@ -390,7 +392,7 @@ A rollback returns the *manifests* to that revision; it does not undo data writt
 4. *Is traffic programmed?* The chart rendering a `Service`/Route is not proof the platform accepted it. Inspect `kubectl get httproute,grpcroute,tcproute,udproute,tlsroute -n apps` and `kubectl describe` the object for status conditions (`Accepted`/`Programmed`, parentRefs/hostnames/backendRefs). A missing Gateway listener or Gateway API CRD (§7) shows up here, not in `helm template`.
 5. *Operator-backed objects pending?* For ExternalSecret/SealedSecret/Certificate/KEDA/PrometheusRule/Cilium/Argo CD objects, confirm the CRD and operator from the prerequisite table are installed, then read the object's status and the operator's own logs — the chart only renders the custom resource.
 
-Worked examples live in [`examples/`](examples/) — every subdirectory is exercised by `./tests/run-tests.sh` (§14): positive examples (for example `minimal`, `web-app`, `multi-container`, `stateful`, `job`, `cronjob`, `gateway-api`, `gateway-route-backends`, `gateway-route-patch`, `http-route`, `persistent-storage`, `external-secrets`, `sealed-secrets`, `monitoring`, `autoscaling`, `network-policy`, `compose`, `compose-routes`, `full-stack`, `integrations`, `patches`, `rbac`, `references`, `storage-refs`, `workloads`) render and assert their output, while the `bad-*`, `route-*`, and other negative examples pin the exact `renderFailureMessage` they must fail with.
+Worked examples live in [`examples/`](examples/) — every subdirectory is exercised by `./tests/run-tests.sh` (§14): positive examples (for example `minimal`, `web-app`, `multi-container`, `stateful`, `job`, `cronjob`, `deployment`, `daemonset`, `statefulset`, `compose-runnable`, `gateway-api`, `gateway-route-backends`, `gateway-route-patch`, `grpc-route-parent-port`, `http-route`, `persistent-storage`, `external-secrets`, `sealed-secrets`, `monitoring`, `autoscaling`, `network-policy`, `compose`, `compose-routes`, `full-stack`, `integrations`, `patches`, `rbac`, `references`, `storage-refs`, `workloads`) render and assert their output, while the `bad-*`, `route-*`, and other negative examples pin the exact `renderFailureMessage` they must fail with. The full-stack example renders but is **not installable as-is** — see §17.
 
 The public API is the values surface + `values.schema.json`, versioned semantically: PATCH = fixes, MINOR = additive keys/features, MAJOR = breaking changes. Deprecated fields survive at least one minor where practical. Pin the chart version you tested — never float on "latest" for upgrades.
 
@@ -427,3 +429,144 @@ The first release of a package is private by default — switch visibility in *P
 |---|---|
 | [`docs/resources.md`](docs/resources.md) | Full inventory of Kubernetes built-in APIs and CRDs the chart can render, with exact `apiVersion`s, plus the validation tooling actually in the gate |
 | [`docs/values.md`](docs/values.md) | Values reference: merge precedence, list replacement, per-section keys, Gateway route opt-in |
+
+## 17. Example catalog
+
+Worked examples live in [`examples/`](examples/); each subdirectory is exercised by `./tests/run-tests.sh` (§14) — positive examples render and assert their rendered documents against `examples/<name>/checks.yaml`, while `bad-*`, `route-*` and other negative examples pin the exact `renderFailureMessage` they must fail with. Each example below links directly to its `values.yaml`, the only file you need to copy and adapt.
+
+| Example | What it shows | Installable? | Prerequisites beyond a cluster ≥1.25 that can pull the images |
+|---|---|---|---|
+| [`deployment/values.yaml`](examples/deployment/values.yaml) | Base Deployment: single nginx web app with its automatic Service, readiness/liveness probes and resource limits (§18.2) | Yes | None |
+| [`daemonset/values.yaml`](examples/daemonset/values.yaml) | Per-node DaemonSet (Fluent Bit) with a chart-managed ConfigMap mounted into the container | Yes | None |
+| [`statefulset/values.yaml`](examples/statefulset/values.yaml) | Single-node StatefulSet (PostgreSQL): chart-created PVC mount plus an environment variable sourced from a pre-existing Secret by literal name (§18.7) | Yes | Pre-create Secret `pg-credentials` (key `password`) in the release namespace; a default StorageClass for the PVC |
+| [`compose-runnable/values.yaml`](examples/compose-runnable/values.yaml) | Compose frontend: nginx + redis Deployments and a one-shot busybox Job; named Compose volumes become chart-created PVCs | Yes | A default StorageClass for the two implicit PVCs |
+| [`full-stack/values.yaml`](examples/full-stack/values.yaml) | Extended render scenario: Deployment `api` (HTTPRoute, PVC, chart-managed ExternalSecret, HPA, PDB, ServiceMonitor, NetworkPolicy, ServiceAccount), Deployment `frontend` (the NetworkPolicy's `fromApp` ingress peer), and a CronJob referencing a pre-existing Secret (§18.5) | **No — not as-is** | Replace the placeholder `example/api:1.4` image with a real image listening on 8080/9090; pre-create Secret `existing-db-creds` (key `password`) in the release namespace; provide Gateway `public` in `gateway-system`; install the External Secrets operator with a **pre-existing** ClusterSecretStore `production` (not rendered by this example; it must carry its own AWS Secrets Manager auth for `eu-central-1` and hold key `production/database`, property `password`); provide StorageClass `standard`; run the Prometheus operator for the ServiceMonitor |
+
+The remaining positive examples (`minimal`, `web-app`, `multi-container`, `stateful`, `job`, `cronjob`, `gateway-api`, `gateway-route-backends`, `gateway-route-patch`, `grpc-route-parent-port`, `http-route`, `persistent-storage`, `external-secrets`, `sealed-secrets`, `monitoring`, `autoscaling`, `network-policy`, `compose`, `compose-routes`, `integrations`, `patches`, `rbac`, `references`, `storage-refs`, `workloads`) are render fixtures: they pass the same gate, but with one exception they are not install targets as-is — `minimal` is installable as-is (public `nginx:1.27` image, no prerequisites), while several others use placeholder `ghcr.io/example/*` images that do not exist publicly, and several reference operators or Gateways the chart does not provide.
+
+## 18. Deployment walkthrough: values to running workloads
+
+This section walks through installing a Deployment stack end to end — rendering first, then installing — and then adding three common optional pieces: a CronJob, a Gateway route, and references to pre-existing Secret/PVC resources. Values snippets link to the runnable examples in §17.
+
+### 18.1 Exact prerequisites
+
+Use the same release name, namespace, chart version and values file(s) for render, install and upgrade (§13). The chart-vs-platform prerequisite table in **Prerequisites: chart vs platform** lists every client- and platform-side requirement; this table restates only the ones this walkthrough touches, per feature.
+
+| Feature you enable | Platform prerequisite | If it is missing |
+|---|---|---|
+| Any workload | Kubernetes ≥1.25.0-0, a target namespace, RBAC to create/update the kinds you enable | Install/Apply errors; Helm still renders |
+| PVCs from `mounts.pvc.size` / `persistentVolumeClaims` | A default StorageClass, or the `storageClass` you name | PVCs stay `Pending` |
+| Gateway routes (`apps.*.routes.*`) | Gateway API CRDs for every kind you use (`v1alpha2` kinds need the experimental/alpha channel), a `GatewayClass`, and a `Gateway` whose listeners match your `parentRefs`; the chart creates none of these (§7) | Routes render but are not `Accepted`, or the API server rejects them if the CRDs are absent |
+| ExternalSecret / SecretStore | External Secrets operator + CRDs, plus a store that already exists under the exact literal `secretStoreRef` name/kind — e.g. the pre-existing `ClusterSecretStore` `production` the full-stack example references (this chart renders none for that ref; that store must carry its own provider auth, e.g. AWS Secrets Manager in `eu-central-1` holding the referenced key). To have the chart render a store instead, add `secretStores:` (namespaced) or `clusterSecretStores:` (cluster-scoped; additionally needs `global.allowClusterScopedResources: true`, §12): it is named `<release>-<key>`, and `secretStoreRef` is passed through literally, so set the ref's name to that rendered name for your release. | Objects render but nothing reconciles them, or the ExternalSecret stays not-ready |
+| ServiceMonitor / PodMonitor / PrometheusRule | Prometheus operator + CRDs | Objects render but are never scraped or processed |
+
+Images: every `image:` must be pullable by the cluster; attach pull secrets (`global.imagePullSecrets` or app-level) for private images (§4).
+
+### 18.2 Step 1 — write the values file
+
+Start from [`examples/deployment/values.yaml`](examples/deployment/values.yaml), which is installable as-is. There is deliberately no copy of its YAML here — that file is the walkthrough's values, so copy it and adapt it: as checked in it defines exactly one app, `apps.web`, with:
+
+- `replicas: 2`, image `nginx:1.27`, deterministic Deployment name `<release>-web` (default type, §3);
+- port `http` with `containerPort: 80` and `servicePort: 80` (nginx really listens on 80), which generates the automatic Service `<release>-web` exposing that port (§5);
+- readiness and liveness probes: `httpGet /` on the named `http` port;
+- resource requests (`cpu: 50m`, `memory: 64Mi`) and a memory limit (`128Mi`);
+- no `enabled:` flags — presence of the key enables the resource (§2).
+
+### 18.3 Step 2 — render before you install
+
+Never install without rendering first, with the exact release name, namespace, chart version and values file(s). The commands below use the walkthrough's values file by its exact path from the chart/repo root — `-f values.yaml` would instead pick up the chart's own defaults (which render no workloads):
+
+```console
+helm lint . -f examples/deployment/values.yaml
+helm template my-release . -f examples/deployment/values.yaml --namespace apps > render.yaml
+```
+
+Review `render.yaml`, then install:
+
+```console
+helm install my-release . -f examples/deployment/values.yaml --namespace apps --create-namespace
+```
+
+For a released OCI chart, substitute `oci://ghcr.io/tldr-devops/charts/universal-app --version <pinned-version>` for `.` and pin the same version in every command (§13).
+
+### 18.4 Step 3 — verify
+
+```console
+helm status my-release --namespace apps
+kubectl get pods,deployments,services -n apps
+kubectl logs deploy/my-release-web -n apps
+```
+
+If something is wrong, diagnose from the render outward with the same release name, namespace, chart version and values as the failing command (§13).
+
+### 18.5 Optional: add a CronJob (full-stack pattern)
+
+The full-stack example's `cleanup` app shows a schedule-driven Job:
+
+```yaml
+apps:
+  cleanup:
+    type: CronJob
+    schedule: "0 3 * * *"
+    concurrencyPolicy: Forbid
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 1
+    image: docker.io/library/busybox:1.36   # fully-qualified: global.imageRegistry would otherwise prefix short names
+    command: [echo, cleanup]
+    env:
+      DATABASE_PASSWORD:
+        secret:
+          name: existing-db-creds   # literal pre-existing Secret, never generated
+          key: password
+```
+
+Prerequisites: the referenced Secret must already exist in the release namespace (`kubectl create secret generic existing-db-creds --from-literal=password=<pw> -n apps`); `timeZone` needs Kubernetes ≥1.27; the image must be pullable. `timeZone`, `startingDeadlineSeconds`, `suspend`, history limits and concurrency policy are optional (§3).
+
+Do not install `examples/full-stack/values.yaml` as-is: its `api` image (`example/api:1.4`) is a placeholder that does not exist publicly, its route references a Gateway (`public` in `gateway-system`) the chart never creates, and its database ExternalSecret references a pre-existing `ClusterSecretStore` named `production` (with its own AWS Secrets Manager auth) that this example deliberately does not render (§18.1). Use it as a shape reference (§17), substituting a real image and providing every platform prerequisite in §18.1.
+
+### 18.6 Optional: add a Gateway route (HTTPRoute)
+
+```yaml
+apps:
+  api:
+    routes:
+      http:
+        public:
+          parentRefs:
+            - {name: public, namespace: gateway-system, sectionName: https}
+          hostnames: [api.example.com]
+          port: http
+```
+
+Exact prerequisites (the chart creates none of these):
+
+- Gateway API CRDs for every kind you use (`gateway.networking.k8s.io/v1` for HTTPRoute/GRPCRoute; `v1alpha2` kinds need the experimental/alpha channel) plus a Gateway controller programmed against them;
+- a `GatewayClass` and a `Gateway` named `public` in `gateway-system` with a listener whose `name` matches `parentRefs[].sectionName` (`https` here).
+
+`parentRefs` is required and non-empty on every route; omitting it fails rendering. Rendering cannot prove the named Gateway exists — after install, confirm with `kubectl describe httproute -n apps` that the route's `Accepted`/`Programmed` conditions are true; a route pointing at a missing Gateway renders but is never accepted (§7). Cross-namespace parents/backends are subject to your controller's policy — check the Route's status and reasons rather than assuming acceptance.
+
+### 18.7 Optional: reference an existing Secret or PVC
+
+**Existing Secret (literal name, never generated):**
+
+```yaml
+env:
+  DATABASE_PASSWORD:
+    secret:
+      name: existing-db-creds   # literal existing Kubernetes Secret name
+      key: password
+```
+
+Prerequisite: `kubectl create secret generic existing-db-creds --from-literal=password=<pw> -n apps` before installing. The chart references it via `secretKeyRef` and never generates a plaintext Secret value (§6, §12). `ref` instead of `name` would resolve a chart-managed `apps.*.secrets.<key>` — chart-managed secrets group logical outcomes backed by operators (ExternalSecrets, SealedSecrets), not plaintext generation.
+
+**Existing PVC (literal name, no claim created):**
+
+```yaml
+mounts:
+  data:
+    path: /data
+    pvc:
+      name: externally-created-pvc   # literal existing PVC; chart creates no claim
+```
+
+Prerequisite: the PVC must already exist in the release namespace. Creation shorthand (`pvc: {size: 10Gi, accessMode: ReadWriteOnce}` without `ref`/`name`) creates a chart-managed claim instead (§6); `ref` resolves `apps.<app>.persistentVolumeClaims.<key>` (falling back to root `persistentVolumeClaims.<key>`); `name` is a literal existing name (§11 reference conventions).

@@ -1,0 +1,52 @@
+# Standalone StatefulSet: a single-node PostgreSQL that actually persists.
+#
+# Installable: yes, with one prerequisite — pre-create the Secret referenced
+# below in the release namespace before installing:
+#   kubectl create secret generic pg-credentials --from-literal=password=<pw> -n <ns>
+# The chart only references it (secretKeyRef); it never generates a plaintext
+# Secret value. A default StorageClass is also required for the PVC below.
+#
+# postgres:16 is configured for how the image actually runs: it listens on
+# 5432, refuses to start without POSTGRES_PASSWORD, and keeps PGDATA under
+# /var/lib/postgresql/data, which is where the PVC is mounted. Probes use
+# pg_isready, which ships in the postgres image.
+#
+# Deliberately no volumeClaimTemplates here: those renderings are covered by
+# examples/stateful and examples/persistent-storage, but a claim template is
+# mounted by volumeMount name alone and this chart's mounts always also emit
+# a pod Volume, so a VCT-backed mount cannot be expressed in values today.
+# For a single replica the chart PVC mount below persists correctly instead;
+# do not scale this to multiple replicas expecting per-pod claims.
+
+apps:
+  postgres:
+    type: StatefulSet
+    replicas: 1
+    # serviceName omitted -> headless Service demo-postgres-headless, auto-created
+    podManagementPolicy: OrderedReady
+    updateStrategy:
+      type: RollingUpdate
+    image: postgres:16
+    ports:
+      postgres:
+        containerPort: 5432
+        servicePort: 5432
+    env:
+      POSTGRES_PASSWORD:
+        secret:
+          name: pg-credentials
+          key: password
+    mounts:
+      data:
+        path: /var/lib/postgresql/data
+        pvc:
+          size: 10Gi
+          accessMode: ReadWriteOnce
+    probes:
+      readiness:
+        exec: {command: [pg_isready, -U, postgres]}
+      liveness:
+        exec: {command: [pg_isready, -U, postgres]}
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 512Mi}

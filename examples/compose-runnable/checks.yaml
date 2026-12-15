@@ -1,0 +1,62 @@
+expect:
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.template.spec.containers.0.image: nginx:1.27
+      spec.template.spec.containers.0.ports.0.name: t80
+      spec.template.spec.containers.0.ports.0.containerPort: 80
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-web-cache
+
+  - kind: Service
+    name: demo-web
+    fields:
+      spec.ports.0.name: t80
+      spec.ports.0.port: 8080
+      spec.ports.0.targetPort: t80
+
+  - kind: Deployment
+    name: demo-cache
+    fields:
+      spec.template.spec.containers.0.image: redis:7
+      spec.template.spec.containers.0.ports.0.name: t6379
+      spec.template.spec.containers.0.ports.0.containerPort: 6379
+      # redis writes its dump under /data, backed by the data volume PVC
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /data
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-cache-data
+
+  - kind: Service
+    name: demo-cache
+    fields:
+      spec.ports.0.name: t6379
+      spec.ports.0.port: 6379
+      spec.ports.0.targetPort: t6379
+
+  - kind: PersistentVolumeClaim
+    name: demo-web-cache
+    fields:
+      spec.resources.requests.storage: 10Gi
+      spec.accessModes.0: ReadWriteOnce
+
+  - kind: PersistentVolumeClaim
+    name: demo-cache-data
+    fields:
+      spec.resources.requests.storage: 10Gi
+      spec.accessModes.0: ReadWriteOnce
+
+  - kind: Job
+    name: demo-migrate
+    fields:
+      spec.backoffLimit: 1
+      spec.template.spec.restartPolicy: Never
+      spec.template.spec.containers.0.image: busybox:1.36
+      spec.template.spec.containers.0.command.0: echo
+      spec.template.spec.containers.0.args.0: migrated
+      spec.selector: null
+      spec.manualSelector: null
+
+count:
+  Deployment: 2
+  Service: 2
+  PersistentVolumeClaim: 2
+  Job: 1
+security: true

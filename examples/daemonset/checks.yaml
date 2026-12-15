@@ -1,0 +1,27 @@
+expect:
+  - kind: DaemonSet
+    name: demo-log-agent
+    fields:
+      spec.replicas: null
+      spec.updateStrategy.type: RollingUpdate
+      spec.updateStrategy.rollingUpdate.maxUnavailable: 1
+      spec.template.spec.containers.0.image: fluent/fluent-bit:3.0
+      spec.template.spec.containers.0.command.0: /fluent-bit/bin/fluent-bit
+      spec.template.spec.containers.0.command.1: -c
+      spec.template.spec.containers.0.command.2: /etc/fluent-bit/fluent-bit.conf
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /etc/fluent-bit/fluent-bit.conf
+      spec.template.spec.containers.0.volumeMounts.0.readOnly: true
+      spec.template.spec.containers.0.volumeMounts.0.subPath: fluent-bit.conf
+      spec.template.spec.volumes.0.configMap.name: demo-log-agent-collector
+      spec.template.spec.volumes.0.configMap.items.0.key: fluent-bit.conf
+      spec.selector.matchLabels.app.kubernetes.io/name: log-agent
+
+  - kind: ConfigMap
+    name: demo-log-agent-collector
+    fields:
+      data.fluent-bit.conf.@startsWith: "[SERVICE]"
+
+count:
+  DaemonSet: 1
+  ConfigMap: 1
+security: true

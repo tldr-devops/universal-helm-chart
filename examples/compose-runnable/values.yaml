@@ -1,0 +1,45 @@
+# Complete runnable Compose scenario (dedicated counterpart to
+# examples/compose, whose api/migration services use the placeholder
+# ghcr.io/example/* images and are therefore render-only).
+#
+# Installable: yes. Prerequisites: a default StorageClass for the implicit
+# PVCs created from the named Compose volumes (cache, data). No Gateway,
+# pre-existing Secret or operator is needed.
+#
+# Only existing public fixture images, each used the way the image runs:
+# nginx:1.27 serves on container port 80 (published as 8080), redis:7 listens
+# on 6379 and persists under /data, and the migrate service is a one-shot
+# busybox Job that echoes and exits 0. No healthcheck is declared here
+# because the nginx image ships no curl/wget for one to exec.
+
+compose:
+  services:
+    web:
+      image: nginx:1.27
+      ports:
+        - "8080:80"
+      volumes:
+        - cache:/var/cache/nginx
+
+    cache:
+      image: redis:7
+      expose:
+        - 6379/tcp
+      volumes:
+        - data:/data
+
+    migrate:
+      image: busybox:1.36
+      # Compose entrypoint -> container command, command -> args (busybox has
+      # no entrypoint of its own, so command-only would render args with no
+      # command to receive them)
+      entrypoint: ["echo"]
+      command: ["migrated"]
+      restart: "no"
+      x-kubernetes:
+        type: Job
+        backoffLimit: 1
+
+  volumes:
+    cache: {}
+    data: {}

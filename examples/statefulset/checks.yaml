@@ -1,0 +1,48 @@
+expect:
+  - kind: StatefulSet
+    name: demo-postgres
+    fields:
+      spec.replicas: 1
+      spec.serviceName: demo-postgres-headless
+      spec.podManagementPolicy: OrderedReady
+      spec.updateStrategy.type: RollingUpdate
+      spec.template.spec.containers.0.image: postgres:16
+      spec.template.spec.containers.0.ports.0.name: postgres
+      spec.template.spec.containers.0.ports.0.containerPort: 5432
+      # password comes from a pre-existing Secret, never a plaintext value
+      spec.template.spec.containers.0.env.0.name: POSTGRES_PASSWORD
+      spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.name: pg-credentials
+      spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.key: password
+      # PGDATA directory is backed by the PVC volume
+      spec.template.spec.containers.0.volumeMounts.0.name: data
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /var/lib/postgresql/data
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-postgres-data
+      spec.template.spec.containers.0.readinessProbe.exec.command.0: pg_isready
+      spec.selector.matchLabels.app.kubernetes.io/name: postgres
+
+  - kind: Service
+    name: demo-postgres-headless
+    fields:
+      spec.clusterIP: None
+      spec.publishNotReadyAddresses: true
+
+  # servicePort also yields the regular client Service; the headless one
+  # above governs pod identity only and carries no ports
+  - kind: Service
+    name: demo-postgres
+    fields:
+      spec.ports.0.name: postgres
+      spec.ports.0.port: 5432
+      spec.ports.0.targetPort: postgres
+
+  - kind: PersistentVolumeClaim
+    name: demo-postgres-data
+    fields:
+      spec.resources.requests.storage: 10Gi
+      spec.accessModes.0: ReadWriteOnce
+
+count:
+  StatefulSet: 1
+  Service: 2
+  PersistentVolumeClaim: 1
+security: true

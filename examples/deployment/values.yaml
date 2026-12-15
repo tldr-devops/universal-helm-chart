@@ -1,0 +1,27 @@
+# Runnable Deployment base (the installable counterpart to examples/minimal).
+#
+# Installable: yes. Prerequisites: none beyond a Kubernetes >=1.25 cluster
+# (Chart.yaml kubeVersion) that can pull the public image below. No Gateway,
+# no pre-created Secret and no StorageClass are needed: this example creates
+# only one Deployment and its automatic Service.
+#
+# Only the existing public fixture image is used, configured for the port it
+# actually listens on: nginx:1.27 serves HTTP on 80 (not 8080). Probes
+# therefore use httpGet / on the named http port.
+
+apps:
+  web:
+    replicas: 2
+    image: nginx:1.27
+    ports:
+      http:
+        containerPort: 80
+        servicePort: 80
+    probes:
+      readiness:
+        httpGet: {path: /, port: http}
+      liveness:
+        httpGet: {path: /, port: http}
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 128Mi}

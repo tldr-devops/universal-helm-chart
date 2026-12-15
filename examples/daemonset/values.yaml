@@ -1,0 +1,49 @@
+# Standalone DaemonSet: a per-node log agent (Fluent Bit) with a real config.
+#
+# Installable: yes. Prerequisites: none beyond a Kubernetes >=1.25 cluster
+# that can pull the public image. The agent runs one pod per node, generates
+# dummy log records and prints them to stdout, so it becomes Ready with no
+# host-path mounts, Gateway or Secret. Replace the dummy input with a tail /
+# systemd input (and the matching host mounts) to collect real node logs.
+#
+# fluent/fluent-bit:3.0 is configured for its own binary and config layout:
+# the container command is the image's /fluent-bit/bin/fluent-bit invoked
+# with -c pointing at the ConfigMap file mounted below. The chart's default
+# container securityContext (allowPrivilegeEscalation: false, drop ALL)
+# needs no extra capabilities for this workload.
+
+apps:
+  log-agent:
+    type: DaemonSet
+    updateStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxUnavailable: 1
+    image: fluent/fluent-bit:3.0
+    command: [/fluent-bit/bin/fluent-bit, -c, /etc/fluent-bit/fluent-bit.conf]
+    configs:
+      collector:
+        data:
+          fluent-bit.conf: |
+            [SERVICE]
+                Flush 1
+                Log_Level info
+
+            [INPUT]
+                Name dummy
+                Dummy {"message":"node-agent"}
+                Rate 1
+                Samples 1
+
+            [OUTPUT]
+                Name stdout
+                Match *
+    mounts:
+      config:
+        path: /etc/fluent-bit/fluent-bit.conf
+        config:
+          ref: collector
+          key: fluent-bit.conf
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 256Mi}

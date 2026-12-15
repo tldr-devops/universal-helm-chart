@@ -1,4 +1,19 @@
 expect:
+  # peer app backing api's NetworkPolicy fromApp: frontend selector
+  - kind: Deployment
+    name: demo-frontend
+    fields:
+      spec.template.spec.containers.0.image: docker.io/library/nginx:1.27
+      spec.template.spec.containers.0.ports.0.name: http
+      spec.template.spec.containers.0.ports.0.containerPort: 80
+
+  - kind: Service
+    name: demo-frontend
+    fields:
+      spec.ports.0.name: http
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+
   - kind: Deployment
     name: demo-api
     fields:
@@ -16,13 +31,10 @@ expect:
     name: demo-api-database
     fields:
       apiVersion: external-secrets.io/v1
+      # literal ref to the pre-existing/external store (see values header);
+      # no SecretStore/ClusterSecretStore is rendered by this example
+      spec.secretStoreRef.name: production
       spec.secretStoreRef.kind: ClusterSecretStore
-
-  - kind: SecretStore
-    name: demo-production
-    fields:
-      apiVersion: external-secrets.io/v1
-      spec.provider.aws.region: eu-central-1
 
   - kind: PersistentVolumeClaim
     name: demo-api-data
@@ -54,17 +66,41 @@ expect:
     name: demo-api-policy
     fields:
       spec.policyTypes.1: Egress
+      # fromApp: frontend resolves to the frontend app rendered above
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: frontend
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/instance: demo
+      spec.ingress.0.ports.0.port: http
+
+  - kind: CronJob
+    name: demo-cleanup
+    fields:
+      spec.schedule: "0 3 * * *"
+      spec.concurrencyPolicy: Forbid
+      spec.successfulJobsHistoryLimit: 3
+      spec.failedJobsHistoryLimit: 1
+      spec.jobTemplate.spec.template.spec.containers.0.image: docker.io/library/busybox:1.36
+      spec.jobTemplate.spec.template.spec.containers.0.command.0: echo
+      # password comes from a pre-existing Secret by literal name, not generated
+      spec.jobTemplate.spec.template.spec.containers.0.env.0.name: DATABASE_PASSWORD
+      spec.jobTemplate.spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.name: existing-db-creds
+      spec.jobTemplate.spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.key: password
+      spec.jobTemplate.spec.template.spec.restartPolicy: Never
+      spec.jobTemplate.spec.selector: null
+      spec.jobTemplate.spec.manualSelector: null
 
 count:
-  Deployment: 1
-  Service: 1
+  Deployment: 2
+  Service: 2
   ConfigMap: 1
   ExternalSecret: 1
-  SecretStore: 1
+  # the referenced ClusterSecretStore/production is external; pin its absence
+  SecretStore: 0
+  ClusterSecretStore: 0
   PersistentVolumeClaim: 1
   HTTPRoute: 1
   HorizontalPodAutoscaler: 1
   PodDisruptionBudget: 1
   ServiceMonitor: 1
   NetworkPolicy: 1
+  CronJob: 1
 security: true

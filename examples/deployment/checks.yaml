@@ -1,0 +1,25 @@
+expect:
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: nginx:1.27
+      # nginx listens on 80; a wrong containerPort (e.g. 8080) would fail here
+      spec.template.spec.containers.0.ports.0.name: http
+      spec.template.spec.containers.0.ports.0.containerPort: 80
+      spec.template.spec.containers.0.readinessProbe.httpGet.path: /
+      spec.template.spec.containers.0.readinessProbe.httpGet.port: http
+      spec.template.spec.containers.0.livenessProbe.httpGet.path: /
+      spec.template.spec.containers.0.resources.limits.memory: 128Mi
+
+  - kind: Service
+    name: demo-web
+    fields:
+      spec.ports.0.name: http
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+
+count:
+  Deployment: 1
+  Service: 1
+security: true
