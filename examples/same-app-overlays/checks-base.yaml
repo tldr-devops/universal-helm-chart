@@ -1,0 +1,116 @@
+# Assertions for base configuration (values-base.yaml)
+# This validates the common configuration shared by all environments
+
+expect:
+  # Deployment with stable identity
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 3
+      spec.template.spec.containers.0.image: ghcr.io/example/web:1.0.0
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: production
+      spec.template.spec.containers.0.env.1.name: FEATURE_FLAGS
+      spec.template.spec.containers.0.env.1.valueFrom.configMapKeyRef.key: flags.json
+      spec.template.spec.containers.0.env.2.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.2.value: info
+      spec.template.spec.containers.0.resources.requests.cpu: "100m"
+      spec.template.spec.containers.0.resources.requests.memory: 128Mi
+      spec.template.spec.containers.0.resources.limits.cpu: "500m"
+      spec.template.spec.containers.0.resources.limits.memory: 512Mi
+      # Stable selector labels
+      spec.selector.matchLabels.app.kubernetes.io/name: web
+      spec.selector.matchLabels.app.kubernetes.io/instance: demo
+      spec.template.metadata.labels.app.kubernetes.io/name: web
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+      spec.template.metadata.labels.app.kubernetes.io/part-of: platform
+      spec.template.metadata.labels.environment: base
+
+  # Service with stable identity
+  - kind: Service
+    name: demo-web
+    fields:
+      spec.type: ClusterIP
+      spec.ports.0.name: http
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+      spec.ports.1.name: metrics
+      spec.ports.1.port: 9090
+      spec.ports.1.targetPort: metrics
+      spec.selector.app.kubernetes.io/name: web
+      spec.selector.app.kubernetes.io/instance: demo
+
+  # ConfigMaps with stable names
+  - kind: ConfigMap
+    name: demo-web-app-config
+    fields:
+      data.config.yaml: |
+        server:
+          listen: ":8080"
+        cache:
+          ttl: 300
+
+  - kind: ConfigMap
+    name: demo-web-feature-flags
+    fields:
+      data.flags.json: |
+        {
+          "new_ui": false,
+          "beta_features": false
+        }
+
+  # PVC with stable name
+  - kind: PersistentVolumeClaim
+    name: demo-web-data
+    fields:
+      spec.resources.requests.storage: 5Gi
+
+  # HTTPRoute with stable name
+  - kind: HTTPRoute
+    name: demo-web-public
+    fields:
+      spec.parentRefs.0.name: public-gateway
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: web.example.com
+      spec.rules.0.backendRefs.0.name: demo-web
+      spec.rules.0.backendRefs.0.port: 80
+
+  # PodDisruptionBudget
+  - kind: PodDisruptionBudget
+    name: demo-web-pdb
+    fields:
+      spec.minAvailable: 2
+      spec.selector.matchLabels.app.kubernetes.io/name: web
+      spec.selector.matchLabels.app.kubernetes.io/instance: demo
+
+  # NetworkPolicy (defaultDeny: true)
+  - kind: NetworkPolicy
+    name: demo-web-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+      spec.ingress.@len: 0
+      spec.egress.@len: 0
+
+  # CronJob (suspended in base)
+  - kind: CronJob
+    name: demo-web-cleanup
+    fields:
+      spec.schedule: "0 3 * * *"
+      spec.suspend: true
+      spec.jobTemplate.spec.template.spec.containers.0.name: web-cleanup
+      spec.jobTemplate.spec.template.spec.containers.0.image: ghcr.io/example/web:1.0.0
+      spec.jobTemplate.spec.template.spec.containers.0.command.0: /app/cleanup
+
+count:
+  Deployment: 1
+  Service: 1
+  ConfigMap: 2
+  PersistentVolumeClaim: 1
+  HTTPRoute: 1
+  PodDisruptionBudget: 1
+  NetworkPolicy: 1
+  CronJob: 1
+
+security: true

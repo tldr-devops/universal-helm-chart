@@ -3,6 +3,13 @@ expect:
     name: demo-api-metrics
     fields:
       spec.endpoints.0.port: metrics
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.template.spec.containers.0.resources.requests.cpu: 100m
+      spec.template.spec.containers.0.resources.requests.memory: 128Mi
+      spec.template.spec.containers.0.resources.limits.cpu: 500m
+      spec.template.spec.containers.0.resources.limits.memory: 512Mi
   - kind: PodMonitor
     name: demo-worker-scrape
   - kind: PrometheusRule

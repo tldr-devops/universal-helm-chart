@@ -1,0 +1,176 @@
+# Assertions for production-deployment prod overlay (values-base.yaml + values-prod.yaml)
+# Validates production-specific overrides: 5 replicas, strict resources, PDB minAvailable > 1,
+# default-deny network policy, production gateways, full HPA behavior, rollout guarantees,
+# hardened security contexts, digest-pinned images.
+
+expect:
+  # --- Web Deployment (prod overrides) ---
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 5
+      spec.template.spec.containers.0.image: ghcr.io/example/web@sha256:exampledigestweb123
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: production
+      spec.template.spec.containers.0.resources.requests.cpu: "500m"
+      spec.template.spec.containers.0.resources.requests.memory: 512Mi
+      spec.template.spec.containers.0.resources.limits.cpu: "2000m"
+      spec.template.spec.containers.0.resources.limits.memory: 2Gi
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      spec.template.spec.containers.0.securityContext.capabilities.drop.0: ALL
+
+  # HPA for web (prod full behavior)
+  - kind: HorizontalPodAutoscaler
+    name: demo-web-hpa
+    fields:
+      spec.scaleTargetRef.name: demo-web
+      spec.minReplicas: 5
+      spec.maxReplicas: 20
+      spec.metrics.0.resource.target.averageUtilization: 70
+      spec.metrics.1.resource.target.averageUtilization: 80
+      spec.behavior.scaleDown.stabilizationWindowSeconds: 300
+      spec.behavior.scaleDown.policies.0.type: Percent
+      spec.behavior.scaleDown.policies.0.value: 10
+      spec.behavior.scaleDown.policies.0.periodSeconds: 60
+      spec.behavior.scaleUp.stabilizationWindowSeconds: 0
+      spec.behavior.scaleUp.selectPolicy: Max
+
+  # PDB for web (prod: minAvailable 3 > 1)
+  - kind: PodDisruptionBudget
+    name: demo-web-pdb
+    fields:
+      spec.minAvailable: 3
+
+  # NetworkPolicy default-deny for web in prod
+  - kind: NetworkPolicy
+    name: demo-web-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+      spec.ingress.@len: 4
+      spec.ingress.2.from.0.namespaceSelector.matchLabels.kubernetes.io/metadata.name: gateway-system
+      spec.ingress.2.ports.0.port: http
+      spec.ingress.3.from.0.namespaceSelector.matchLabels.kubernetes.io/metadata.name: monitoring
+      spec.ingress.3.ports.0.port: metrics
+
+  # --- API Deployment (prod overrides) ---
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 5
+      spec.template.spec.containers.0.image: ghcr.io/example/api@sha256:exampledigestapi456
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: production
+      spec.template.spec.containers.0.resources.requests.cpu: "1000m"
+      spec.template.spec.containers.0.resources.limits.cpu: "4000m"
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      spec.template.spec.topologySpreadConstraints.0.topologyKey: topology.kubernetes.io/zone
+      spec.template.spec.topologySpreadConstraints.0.maxSkew: 1
+      spec.template.spec.topologySpreadConstraints.0.whenUnsatisfiable: DoNotSchedule
+      spec.template.spec.topologySpreadConstraints.1.topologyKey: kubernetes.io/hostname
+      spec.template.spec.topologySpreadConstraints.1.whenUnsatisfiable: ScheduleAnyway
+      spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution.0.weight: 100
+
+  # HPA for api (prod full behavior)
+  - kind: HorizontalPodAutoscaler
+    name: demo-api-hpa
+    fields:
+      spec.scaleTargetRef.name: demo-api
+      spec.minReplicas: 5
+      spec.maxReplicas: 20
+      spec.metrics.0.resource.target.averageUtilization: 65
+      spec.metrics.1.resource.target.averageUtilization: 75
+      spec.behavior.scaleDown.stabilizationWindowSeconds: 600
+      spec.behavior.scaleUp.stabilizationWindowSeconds: 0
+
+  # PDB for api (prod: maxUnavailable 1)
+  - kind: PodDisruptionBudget
+    name: demo-api-pdb
+    fields:
+      spec.maxUnavailable: 1
+
+  # --- Singleton database StatefulSet (prod overrides) ---
+  - kind: StatefulSet
+    name: demo-database
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/postgres@sha256:exampledigestdb789
+      spec.template.spec.containers.0.resources.requests.cpu: "2000m"
+      spec.template.spec.containers.0.resources.limits.memory: 8Gi
+      spec.volumeClaimTemplates.0.spec.resources.requests.storage: 100Gi
+  # --- Cache Deployment (prod overrides) ---
+  - kind: Deployment
+    name: demo-cache
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/redis@sha256:exampledigestcache012
+      spec.template.spec.containers.0.resources.requests.cpu: "200m"
+      spec.template.spec.containers.0.resources.limits.memory: 2Gi
+
+  # NetworkPolicy default-deny for cache in prod
+  - kind: NetworkPolicy
+    name: demo-cache-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+
+  # --- Worker Deployment (prod KEDA overrides) ---
+  - kind: Deployment
+    name: demo-worker
+    fields:
+      spec.replicas: 3
+      spec.template.spec.containers.0.image: ghcr.io/example/worker@sha256:exampledigestworker345
+      spec.template.spec.containers.0.resources.requests.cpu: "500m"
+      spec.template.spec.containers.0.resources.limits.memory: 4Gi
+
+  # ScaledObject for worker (prod full)
+  - kind: ScaledObject
+    name: demo-worker-keda
+    fields:
+      spec.scaleTargetRef.name: demo-worker
+      spec.minReplicaCount: 3
+      spec.maxReplicaCount: 50
+      spec.pollingInterval: 30
+      spec.cooldownPeriod: 300
+      spec.triggers.0.metadata.value: "50"
+
+  # PDB for worker (prod: minAvailable 2 > 1)
+  - kind: PodDisruptionBudget
+    name: demo-worker-pdb
+    fields:
+      spec.minAvailable: 2
+
+  # --- Migration Job (prod overrides) ---
+  - kind: Job
+    name: demo-migration
+    fields:
+      spec.template.spec.containers.0.image: ghcr.io/example/migration@sha256:exampledigestmig678
+      spec.template.spec.containers.0.resources.requests.cpu: "1000m"
+      spec.template.spec.containers.0.resources.limits.memory: 2Gi
+      spec.backoffLimit: 3
+      spec.ttlSecondsAfterFinished: 86400
+      spec.activeDeadlineSeconds: 3600
+      spec.template.spec.containers.0.securityContext.runAsNonRoot: true
+      spec.template.spec.containers.0.securityContext.runAsUser: 1000
+      spec.template.spec.securityContext.fsGroup: 1000
+
+  # NetworkPolicy default-deny for migration in prod
+  - kind: NetworkPolicy
+    name: demo-migration-policy
+    fields:
+      spec.policyTypes.0: Ingress
+
+count:
+  Deployment: 4
+  StatefulSet: 1
+  DaemonSet: 0
+  Job: 1
+  HorizontalPodAutoscaler: 2
+  ScaledObject: 1
+  PodDisruptionBudget: 3
+  NetworkPolicy: 6
+  ServiceMonitor: 2
+  PodMonitor: 1
+  PrometheusRule: 2
+
+security: true

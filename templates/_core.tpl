@@ -84,9 +84,15 @@ Usage: include "uchart.servicePortEntry" (dict "where" $w "name" $n "def" $d)
 - name: {{ $ctx.name }}
   port: {{ $port }}
   targetPort: {{ $tp }}
-  {{- with $protocol }}protocol: {{ . }}{{ end }}
-  {{- with $appProtocol }}appProtocol: {{ . }}{{ end }}
-  {{- if and $nodePort (ne (toString $nodePort) "") }}nodePort: {{ $nodePort }}{{ end }}
+  {{- with $protocol }}
+  protocol: {{ . }}
+  {{- end }}
+  {{- with $appProtocol }}
+  appProtocol: {{ . }}
+  {{- end }}
+  {{- if and $nodePort (ne (toString $nodePort) "") }}
+  nodePort: {{ $nodePort }}
+  {{- end }}
 {{- end -}}
 
 {{/*

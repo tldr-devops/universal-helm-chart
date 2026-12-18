@@ -1,0 +1,27 @@
+expect:
+  - kind: StatefulSet
+    name: demo-ledger
+    fields:
+      spec.replicas: 3
+      spec.serviceName: demo-ledger-headless
+      spec.template.spec.containers.0.image: busybox:1.36
+      spec.template.spec.containers.0.command.0: sh
+      spec.template.spec.containers.0.command.1: -c
+      spec.template.spec.containers.0.command.2: 'while true; do printf "%s\n" "$HOSTNAME" >> "/var/lib/ledger/$HOSTNAME.log"; sleep 5; done'
+      spec.volumeClaimTemplates.0.metadata.name: data
+      spec.volumeClaimTemplates.0.spec.accessModes.0: ReadWriteOnce
+      spec.volumeClaimTemplates.0.spec.resources.requests.storage: 2Gi
+      spec.template.spec.containers.0.volumeMounts.0.name: data
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /var/lib/ledger
+      spec.template.spec.containers.0.ports: null
+      spec.template.spec.volumes: null
+  - kind: Service
+    name: demo-ledger-headless
+    fields:
+      spec.clusterIP: None
+      spec.publishNotReadyAddresses: true
+count:
+  StatefulSet: 1
+  Service: 1
+  PersistentVolumeClaim: 0
+security: true

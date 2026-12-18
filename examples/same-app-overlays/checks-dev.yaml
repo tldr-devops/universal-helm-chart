@@ -1,0 +1,86 @@
+# Assertions for dev overlay (values-base.yaml + values-dev.yaml)
+# Validates dev-specific overrides while preserving stable identities
+
+expect:
+  # Deployment with dev overrides
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/web:dev-latest
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: development
+      spec.template.spec.containers.0.env.1.name: DEBUG
+      spec.template.spec.containers.0.env.1.value: "true"
+      spec.template.spec.containers.0.env.2.name: FEATURE_FLAGS
+      spec.template.spec.containers.0.env.2.valueFrom.configMapKeyRef.key: flags.json
+      spec.template.spec.containers.0.env.3.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.3.value: debug
+      spec.template.spec.containers.0.resources.requests.cpu: "50m"
+      spec.template.spec.containers.0.resources.requests.memory: 64Mi
+      spec.template.spec.containers.0.resources.limits.cpu: "200m"
+      spec.template.spec.containers.0.resources.limits.memory: 256Mi
+      # Stable selector labels preserved
+      spec.selector.matchLabels.app.kubernetes.io/name: web
+      spec.selector.matchLabels.app.kubernetes.io/instance: demo
+      spec.template.metadata.labels.app.kubernetes.io/name: web
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+      spec.template.metadata.labels.app.kubernetes.io/part-of: platform
+      spec.template.metadata.labels.environment: development  # Overridden by overlay
+
+  # Service unchanged (stable)
+  - kind: Service
+    name: demo-web
+    fields:
+      spec.selector.app.kubernetes.io/name: web
+      spec.selector.app.kubernetes.io/instance: demo
+
+  # ConfigMaps unchanged
+  - kind: ConfigMap
+    name: demo-web-app-config
+
+  - kind: ConfigMap
+    name: demo-web-feature-flags
+
+  # PVC unchanged
+  - kind: PersistentVolumeClaim
+    name: demo-web-data
+    fields:
+      spec.resources.requests.storage: 5Gi
+
+  # HTTPRoute with dev hostname override
+  - kind: HTTPRoute
+    name: demo-web-public
+    fields:
+      spec.parentRefs.0.name: public-gateway  # From base
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: web.dev.example.com  # Overridden by dev overlay
+      spec.rules.0.backendRefs.0.name: demo-web
+      spec.rules.0.backendRefs.0.port: 80
+
+  # No PodDisruptionBudget in dev (removed by omitting disruptionBudget)
+
+  # NetworkPolicy with defaultDeny: false (dev override) - policyTypes is empty (None in YAML)
+  - kind: NetworkPolicy
+    name: demo-web-policy
+    fields:
+      spec.policyTypes: null
+
+  # CronJob suspended in dev
+  - kind: CronJob
+    name: demo-web-cleanup
+    fields:
+      spec.suspend: true
+
+count:
+  Deployment: 1
+  Service: 1
+  ConfigMap: 2
+  PersistentVolumeClaim: 1
+  HTTPRoute: 1
+  PodDisruptionBudget: 0
+  NetworkPolicy: 1
+  CronJob: 1
+
+security: true

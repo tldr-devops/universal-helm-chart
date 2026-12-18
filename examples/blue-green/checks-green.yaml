@@ -1,0 +1,43 @@
+expect:
+  - kind: Deployment
+    name: demo-blue
+    fields:
+      spec.template.metadata.labels.app.kubernetes.io/name: blue
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+  - kind: Deployment
+    name: demo-green
+    fields:
+      spec.template.metadata.labels.app.kubernetes.io/name: green
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+  - kind: Service
+    name: demo-blue
+    fields:
+      spec.selector.app.kubernetes.io/name: blue
+      spec.selector.app.kubernetes.io/instance: demo
+  - kind: Service
+    name: demo-blue-green
+    fields:
+      spec.selector.app.kubernetes.io/name: green
+      spec.selector.app.kubernetes.io/instance: demo
+  - kind: Service
+    name: demo-green
+    fields:
+      spec.selector.app.kubernetes.io/name: green
+      spec.selector.app.kubernetes.io/instance: demo
+  - kind: HTTPRoute
+    name: demo-blue-public
+    fields:
+      spec.parentRefs.0.name: public-gateway
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.rules.0.backendRefs.@len: 2
+      spec.rules.0.backendRefs.0.name: demo-blue
+      spec.rules.0.backendRefs.0.port: 80
+      spec.rules.0.backendRefs.0.weight: 0
+      spec.rules.0.backendRefs.1.name: demo-blue-green
+      spec.rules.0.backendRefs.1.port: 80
+      spec.rules.0.backendRefs.1.weight: 100
+count:
+  Deployment: 2
+  Service: 3
+  HTTPRoute: 1

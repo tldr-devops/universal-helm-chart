@@ -1,6 +1,7 @@
 global:
   env:
     GLOBAL_VAR: from-global
+    LOG_LEVEL: info
   resources:
     requests:
       cpu: 50m
@@ -50,9 +51,17 @@ apps:
         resources:
           limits:
             memory: 512Mi
+        mounts:
+          scratch:
+            emptyDir: {}
+            path: /scratch
 
       envoy:
         image: envoyproxy/envoy:v1.35@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        mounts:
+          scratch:
+            emptyDir: {}
+            path: /scratch
 
       otel:
         image: otel/opentelemetry-collector:0.135
@@ -61,6 +70,11 @@ apps:
       migration:
         image: ghcr.io/example/api:1.4
         command: [/app/migrate]
+
+    # Shared volume between the api and envoy containers (UX-012 acceptance).
+    volumes:
+      scratch:
+        emptyDir: {}
 
     serviceAccountName: build-robot
     automountServiceAccountToken: false

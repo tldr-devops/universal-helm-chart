@@ -3,7 +3,7 @@ expect:
     name: demo-web
     fields:
       spec.replicas: 2
-      spec.template.spec.containers.0.image: nginx:1.27
+      spec.template.spec.containers.0.image: docker.io/library/nginx@sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d
       # nginx listens on 80; a wrong containerPort (e.g. 8080) would fail here
       spec.template.spec.containers.0.ports.0.name: http
       spec.template.spec.containers.0.ports.0.containerPort: 80

@@ -1,0 +1,23 @@
+expect:
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 4
+      spec.template.spec.containers.0.name: api
+      spec.template.spec.containers.0.image: ghcr.io/example/api:1.4
+      spec.template.spec.containers.0.env.0.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.0.value: warn
+      spec.template.spec.containers.0.resources.requests.cpu: 100m
+      spec.template.spec.containers.0.ports.0.name: http
+      spec.template.spec.containers.0.ports.0.containerPort: 8080
+
+  - kind: Service
+    name: demo-api
+    fields:
+      spec.selector.app.kubernetes.io/name: api
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+
+count:
+  Deployment: 1
+  Service: 1

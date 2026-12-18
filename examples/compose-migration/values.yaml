@@ -1,0 +1,57 @@
+# Compose → chart migration (UX-024).
+#
+# Chart-native rendering of the Compose source documented in docs/compose.md,
+# expressed through the Compose frontend (`compose:`). Interacting services:
+# web (frontend), api (placeholder), and cache (Redis). The api and cache use
+# distinct named volumes (`api-data` and `redis-data`). DB_HOST targets the
+# chart-generated `demo-cache` Service for release `demo`; change it if the
+# release name changes.
+#
+# Render-only: the api image is a placeholder. Asserts rendered YAML structure
+# only; no runtime or install claim. An actual install needs a real api image
+# and a default StorageClass for the implicit PVCs created from named volumes.
+
+compose:
+  services:
+    web:
+      image: nginx:1.27
+      ports:
+        - "8080:80"
+      volumes:
+        - cache:/var/cache/nginx
+      healthcheck:
+        test: ["CMD", "curl", "-f", "http://localhost:80"]
+        interval: 30s
+        timeout: 5s
+        retries: 3
+        start_period: 10s
+
+    api:
+      image: ghcr.io/example/api:1.4
+      entrypoint: ["/app/server"]
+      command: ["--port=9090"]
+      user: "1000:1000"
+      expose:
+        - 9090/tcp
+      environment:
+        LOG_LEVEL: info
+        DB_HOST: demo-cache
+      volumes:
+        - api-data:/data
+      deploy:
+        replicas: 2
+        resources:
+          limits:
+            memory: 256Mi
+
+    cache:
+      image: redis:7
+      expose:
+        - 6379/tcp
+      volumes:
+        - redis-data:/data
+
+  volumes:
+    cache: {}
+    api-data: {}
+    redis-data: {}

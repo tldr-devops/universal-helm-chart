@@ -45,7 +45,7 @@ const (
 
 var (
 	safeIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,62}$`)
-	safeExample    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	safeExample    = regexp.MustCompile(`^(?:examples|tests/fixtures)/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$`)
 	safeField      = regexp.MustCompile(`^[A-Za-z0-9_.\-\[\]\*]{1,256}$`)
 	fieldSegment   = regexp.MustCompile(`\[[^\]\r\n]*\]`)
 	arrayIndex     = regexp.MustCompile(`^\[[0-9]+\]$`)
@@ -85,8 +85,9 @@ func fail(reason, field string) error {
 func main() {
 	chartRoot := flag.String("chart-root", defaultChartRoot, "read-only chart checkout path")
 	preflightOnly := flag.Bool("preflight-only", false, "resolve official CRDs and render fixtures without starting an API server")
+	matureReleases := flag.Bool("mature-releases", false, "local envtest-only fallback to stable CRD releases at least 24 hours old")
 	flag.Parse()
-	if err := run(*chartRoot, *preflightOnly); err != nil {
+	if err := run(*chartRoot, *preflightOnly, *matureReleases); err != nil {
 		var failure runFailure
 		if errors.As(err, &failure) {
 			printFailure(failure.reason, failure.field)
@@ -97,8 +98,8 @@ func main() {
 	}
 }
 
-func run(chartRoot string, preflightOnly bool) (result error) {
-	payload, err := prepareInputs(chartRoot)
+func run(chartRoot string, preflightOnly, matureReleases bool) (result error) {
+	payload, err := prepareInputs(chartRoot, matureReleases)
 	if err != nil {
 		return err
 	}
@@ -279,13 +280,17 @@ func launcherEnv() []string {
 	}
 }
 
-func prepareInputs(chartRoot string) (preparedPayload, error) {
+func prepareInputs(chartRoot string, matureReleases bool) (preparedPayload, error) {
 	chartRoot, err := filepath.Abs(chartRoot)
 	if err != nil {
 		return preparedPayload{}, fail("InvalidInput", "chartRoot")
 	}
 	script := filepath.Join(chartRoot, "tests", "api_dry_run.py")
-	command := exec.Command("python3", script, "--prepare-json")
+	args := []string{script, "--prepare-json"}
+	if matureReleases {
+		args = append(args, "--mature-releases")
+	}
+	command := exec.Command("python3", args...)
 	command.Dir = chartRoot
 	command.Env = launcherEnv()
 	var stdout bytes.Buffer
@@ -670,7 +675,12 @@ func kindLogName(kind string) string {
 }
 
 func fixtureLogName(name string) string {
-	if safeExample.MatchString(name) {
+	if len(name) <= 256 && safeExample.MatchString(name) {
+		for _, segment := range strings.Split(name, "/") {
+			if segment == "." || segment == ".." {
+				return "unknown"
+			}
+		}
 		return name
 	}
 	return "unknown"

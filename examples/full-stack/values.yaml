@@ -12,13 +12,26 @@
 # operator with a pre-existing ClusterSecretStore named `production` (this
 # example/chart renders none for that ref — the store must carry its own
 # AWS Secrets Manager auth for eu-central-1 and hold key
-# `production/database`, property `password`); provide StorageClass
-# `standard` for the PVC; and run the Prometheus operator for the
-# ServiceMonitor. Contents: Deployment api (HTTPRoute + PVC + chart-managed
-# ExternalSecret), Deployment frontend (the app api's NetworkPolicy
-# `fromApp: frontend` ingress peer resolves to), plus CronJob cleanup using
-# a pre-existing Secret with the public busybox:1.36 fixture image (echo
-# exits 0).
+# `production/database`, property `password`); run the Prometheus operator
+# in namespace `monitoring` for the ServiceMonitor scrape. Contents:
+# Deployment api (HTTPRoute + emptyDir /data + chart-managed ExternalSecret),
+# Deployment frontend (the app api's NetworkPolicy `fromApp: frontend`
+# ingress peer resolves to), plus CronJob cleanup using the public
+# busybox:1.36 fixture image (echo exits 0).
+# The scaled api (replicas 3, HPA to 20) uses ephemeral emptyDir for /data
+# rather than a shared ReadWriteOnce PVC, so RWO storage is not contended
+# across replicas; singleton RWO storage is demonstrated in
+# examples/full-stack-runnable.
+#
+# NetworkPolicy for api: defaultDeny with scoped ingress rules.
+#   - fromApp: frontend (peer app in same release) on http port
+#   - namespaceSelector: gateway-system (allows Gateway data plane traffic
+#     for the HTTPRoute parentRefs -> public in gateway-system)
+#   - monitoring is NOT included by default (platform policy is opt-in).
+#     To allow Prometheus scraping from a specific namespace, add:
+#     - namespaceSelector:
+#         kubernetes.io/metadata.name: monitoring
+#       ports: [metrics]
 global:
   imageRegistry: ghcr.io
   storageClass: standard
@@ -56,6 +69,18 @@ apps:
         containerPort: 9090
         servicePort: 9090
 
+    # Audited CPU requests: HPA Resource cpu utilization requires container
+    # resource requests to be meaningful. Scaled workloads (replicas 3, HPA
+    # up to 20) must NOT share a single RWO PVC, so /data is ephemeral
+    # emptyDir (per-pod) instead of a shared ReadWriteOnce claim.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
     env:
       LOG_LEVEL: info
       DATABASE_PASSWORD:
@@ -90,8 +115,7 @@ apps:
           key: config.yaml
         path: /etc/app/config.yaml
       data:
-        pvc:
-          size: 10Gi
+        emptyDir: {}
         path: /data
 
     routes:
@@ -129,6 +153,20 @@ apps:
       ingress:
         - fromApp: frontend
           ports: [http]
+        # Gateway data plane: the HTTPRoute above references parentRefs
+        # -> public in gateway-system. Allow ingress from that namespace
+        # so the Gateway can reach the api pods. This is explicit config,
+        # not an assumed platform namespace.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gateway-system
+          ports: [http]
+        # Platform scrape (Prometheus) is opt-in: NOT included by default.
+        # If you run Prometheus in a specific namespace (e.g. monitoring),
+        # uncomment and adjust the namespaceSelector:
+        # - namespaceSelector:
+        #     kubernetes.io/metadata.name: monitoring
+        #   ports: [metrics]
 
     serviceAccount:
       automountServiceAccountToken: false

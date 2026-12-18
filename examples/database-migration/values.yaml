@@ -1,0 +1,19 @@
+apps:
+  synthetic-schema-migration:
+    type: Job
+    # Replace with an approved, private migration-runner artifact. This example
+    # intentionally does not point at or contain credentials for a real database.
+    image: registry.example.invalid/replace-me/migration-runner:replace-with-version
+    command: [/migration/run]
+    args:
+      - --target
+      - synthetic
+      - --schema
+      - ux023_disposable
+      - --migration-set
+      - example-v1
+    completions: 1
+    parallelism: 1
+    backoffLimit: 0
+    activeDeadlineSeconds: 300
+    ttlSecondsAfterFinished: 3600

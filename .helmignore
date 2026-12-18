@@ -20,3 +20,10 @@ Makefile
 .github/
 
 *.md
+
+# Local runtime and verification artifacts (repository root only)
+/storage-run-*/
+/verification-report.yaml
+/verification-evidence.yaml
+/tools/
+/make.sh

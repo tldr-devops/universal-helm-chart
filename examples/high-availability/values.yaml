@@ -1,0 +1,79 @@
+# One stateless HTTP service with replica placement and graceful rollout
+# controls. These settings reduce some disruption risks; they do not guarantee
+# uptime. The scheduler needs enough eligible nodes and capacity to place pods.
+apps:
+  checkout:
+    type: Deployment
+    replicas: 3
+    image: nginx:1.27
+    ports:
+      http:
+        containerPort: 80
+        servicePort: 80
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+    probes:
+      readiness:
+        httpGet:
+          path: /
+          port: http
+        periodSeconds: 5
+        failureThreshold: 2
+      liveness:
+        httpGet:
+          path: /
+          port: http
+        periodSeconds: 10
+    # Allow a short drain interval before the container exits.
+    lifecycle:
+      preStop:
+        exec:
+          command: ["/bin/sh", "-c", "sleep 5"]
+    terminationGracePeriodSeconds: 30
+
+    # With zones available, keep replicas balanced; if a zone/capacity
+    # constraint cannot be satisfied, pending pods are possible by design.
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: checkout
+            app.kubernetes.io/instance: demo
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: checkout
+            app.kubernetes.io/instance: "{{ .Release.Name }}"
+
+    # A preference only: the scheduler may co-locate replicas when needed.
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/name
+                    operator: In
+                    values: [checkout]
+                  - key: app.kubernetes.io/instance
+                    operator: In
+                    values: [demo]
+              topologyKey: kubernetes.io/hostname
+
+    disruptionBudget:
+      minAvailable: 2
+
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 1
+        maxUnavailable: 0
+    minReadySeconds: 5
+    progressDeadlineSeconds: 600

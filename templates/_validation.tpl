@@ -143,6 +143,33 @@ include "uchart.validateApp" (dict "root" $ "appKey" $k "cfg" $cfg "kind" $type)
 {{- include "uchart.validateAppName" (dict "name" $ctx.appKey) -}}
 {{- include "uchart.validateType" (dict "type" $ctx.kind "app" $ctx.appKey) -}}
 
+{{- /* StatefulSet claim-template mounts use the claim-template key as their
+      volumeMount name and therefore intentionally create no pod volume. */ -}}
+{{- $mountSets := list (get $cfg "mounts") -}}
+{{- range $cn, $cc := (get $cfg "containers" | default dict) -}}
+  {{- $mountSets = append $mountSets (get $cc "mounts") -}}
+{{- end -}}
+{{- range $ms := $mountSets -}}
+  {{- range $mn, $m := ($ms | default dict) -}}
+    {{- if hasKey (default dict $m) "volumeClaimTemplate" -}}
+      {{- range $source := list "pvc" "config" "secret" "emptyDir" "volume" "raw" -}}
+        {{- if hasKey (default dict $m) $source -}}
+          {{- include "uchart.fail" (dict "msg" (printf "apps.%s.mounts.%s.volumeClaimTemplate cannot be combined with mount source %q" $ctx.appKey $mn $source)) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if ne $ctx.kind "StatefulSet" -}}
+        {{- include "uchart.fail" (dict "msg" (printf "apps.%s.mounts.%s.volumeClaimTemplate is only valid for StatefulSet workloads" $ctx.appKey $mn)) -}}
+      {{- end -}}
+      {{- if ne (get (default dict $m) "volumeClaimTemplate") true -}}
+        {{- include "uchart.fail" (dict "msg" (printf "apps.%s.mounts.%s.volumeClaimTemplate must be true" $ctx.appKey $mn)) -}}
+      {{- end -}}
+      {{- if not (hasKey (get $cfg "volumeClaimTemplates" | default dict) $mn) -}}
+        {{- include "uchart.fail" (dict "msg" (printf "apps.%s.mounts.%s.volumeClaimTemplate references missing volumeClaimTemplates.%s" $ctx.appKey $mn $mn)) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
 {{- /* containers vs implicit single-container shorthand are mutually exclusive */ -}}
 {{- if hasKey $cfg "containers" -}}
   {{- $cs := get $cfg "containers" -}}

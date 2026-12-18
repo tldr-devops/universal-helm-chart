@@ -1,6 +1,14 @@
 apps:
   api:
     image: ghcr.io/example/api:1.4
+    # Illustrative example values only; tune requests and limits for the workload.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
     ports:
       http:
         containerPort: 8080

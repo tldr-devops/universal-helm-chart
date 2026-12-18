@@ -1,0 +1,92 @@
+global:
+  imagePullSecrets:
+    - name: registry-credentials
+
+apps:
+  api:
+    image: ghcr.io/private-registry/api:1.4
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+
+    # global.imagePullSecrets (registry-credentials) applies to this pod
+    env:
+      APP_CONFIG:
+        config:
+          ref: app-config
+          key: settings
+      DB_PASSWORD:
+        # literal existing secret (platform-managed, chart creates nothing)
+        secret:
+          name: existing-db-creds
+          key: password
+
+    mounts:
+      app-config:
+        path: /etc/app
+        config:
+          ref: app-config
+
+    # app-local config — checksum/config annotation added to pod template
+    configs:
+      app-config:
+        data:
+          settings: |
+            feature-flags: new-ui,beta
+            log-level: info
+
+  worker:
+    image: ghcr.io/private-registry/worker:2.0
+    ports:
+      http:
+        containerPort: 8080
+
+    # per-app imagePullSecrets override replaces global for this app's pods
+    imagePullSecrets:
+      - name: worker-registry-credentials
+
+    env:
+      WORKER_CONFIG:
+        config:
+          ref: worker-config
+          key: settings
+      API_TOKEN:
+        # consumed from root ExternalSecret via ref resolution
+        secret:
+          ref: api-token
+          key: token
+
+    # app-local config — checksum/config annotation added to pod template
+    configs:
+      worker-config:
+        data:
+          settings: |
+            concurrency: 4
+            queue: default
+
+# Root shared configMaps (no app-local copy, so no checksum annotation on pods)
+configMaps:
+  shared-config:
+    data:
+      FLAG: "on"
+
+# ExternalSecret with refreshInterval — rotation is driven by the External
+# Secrets Operator reconciling on this interval.
+externalSecrets:
+  api-token:
+    refreshInterval: 15m
+    secretStoreRef:
+      name: production
+      kind: ClusterSecretStore
+    data:
+      token:
+        remoteRef:
+          key: production/api-token
+          property: token
+
+# SealedSecret — rotation by re-encrypting the encryptedData blob.
+sealedSecrets:
+  worker-token:
+    encryptedData:
+      token: AgBk3mV5vA0ZqT7wXyJ2N8cR4mL6pD9sH1fG0uE8iO5tY2rW4qB6nM8vC0xZ3aK5jL7pP9oI2uU4yT6eR8wQ0sD2fG4hJ6kL8mN0pQ2rS4tU6vW8xY0zA2bC4dE6fG8hI0jK2lM4nO6pQ8rS0tU2vW4xY6zA8bC0dE2fG4h

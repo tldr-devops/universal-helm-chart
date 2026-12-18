@@ -1,0 +1,56 @@
+# Staging environment overlay
+# Merges on top of values-base.yaml
+# Key differences: 2 replicas, staging gateway, enabled CronJob, stricter resources
+
+global:
+  labels:
+    environment: staging
+
+apps:
+  web:
+    replicas: 2
+
+    image: ghcr.io/example/web:staging-1.0.0
+
+    env:
+      LOG_LEVEL: info
+      APP_MODE: staging
+
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+
+    disruptionBudget:
+      minAvailable: 1
+
+    networkPolicy:
+      defaultDeny: true
+
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: staging-gateway
+              namespace: gateway-system
+              sectionName: https
+          hostnames:
+            - web.staging.example.com
+
+  web-cleanup:
+    schedule: "0 3 * * *"
+    suspend: false  # Enabled in staging
+    image: ghcr.io/example/web:staging-1.0.0
+    command: ["/app/cleanup"]
+    env:
+      LOG_LEVEL: info
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi

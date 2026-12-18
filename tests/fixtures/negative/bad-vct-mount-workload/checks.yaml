@@ -1,0 +1,1 @@
+renderFailureMessage: apps.worker.mounts.data.volumeClaimTemplate is only valid for StatefulSet workloads

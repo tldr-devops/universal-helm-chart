@@ -37,6 +37,14 @@ apps:
     manualSelector: true
     command: [/app/migrate]
 
+  nightly-report:
+    type: Job
+    image: ghcr.io/example/api:1.4
+    restartPolicy: OnFailure
+    backoffLimit: 3
+    ttlSecondsAfterFinished: 1800
+    command: [/app/report]
+
 configMaps:
   migrate-target:
     data:

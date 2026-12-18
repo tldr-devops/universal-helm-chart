@@ -1,0 +1,31 @@
+expect:
+  - kind: ServiceAccount
+    name: demo-secure
+    fields:
+      automountServiceAccountToken: false
+
+  - kind: Deployment
+    name: demo-secure
+    fields:
+      spec.template.spec.automountServiceAccountToken: false
+      spec.template.spec.serviceAccountName: demo-secure
+      spec.template.spec.volumes.0.name: scratch
+      spec.template.spec.volumes.0.emptyDir: {}
+      spec.template.spec.volumes.1.name: tmp
+      spec.template.spec.volumes.1.emptyDir: {}
+      spec.template.spec.containers.0.securityContext.runAsNonRoot: true
+      spec.template.spec.containers.0.securityContext.runAsUser: 10001
+      spec.template.spec.containers.0.securityContext.readOnlyRootFilesystem: true
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      spec.template.spec.containers.0.securityContext.capabilities.drop.0: ALL
+      spec.template.spec.containers.0.volumeMounts.0.name: scratch
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /scratch
+      spec.template.spec.containers.0.volumeMounts.1.name: tmp
+      spec.template.spec.containers.0.volumeMounts.1.mountPath: /tmp
+      spec.template.spec.containers.0.command.0: sh
+      spec.template.spec.containers.0.args.0: while true; do date > /scratch/heartbeat; sleep 30; done
+
+count:
+  Deployment: 1
+  ServiceAccount: 1
+security: true

@@ -1,0 +1,3 @@
+apps:
+  demo:
+    replicas: "3"

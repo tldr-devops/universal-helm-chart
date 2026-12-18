@@ -1,0 +1,57 @@
+apps:
+  web:
+    image: nginx:1.27
+    ports:
+      t80:
+        containerPort: 80
+        servicePort: 8080
+    mounts:
+      cache:
+        path: /var/cache/nginx
+        pvc:
+          size: 10Gi
+    probes:
+      liveness:
+        exec:
+          command: [curl, -f, http://localhost:80]
+        periodSeconds: 30
+        timeoutSeconds: 5
+        failureThreshold: 3
+        initialDelaySeconds: 10
+
+  api:
+    replicas: 2
+    image: ghcr.io/example/api:1.4
+    command: [/app/server]
+    args: [--port=9090]
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+    ports:
+      t9090:
+        containerPort: 9090
+        servicePort: 9090
+    env:
+      DB_HOST: demo-cache
+      LOG_LEVEL: info
+    resources:
+      requests: {}
+      limits:
+        memory: 256Mi
+    mounts:
+      api-data:
+        path: /data
+        pvc:
+          size: 10Gi
+
+  cache:
+    image: redis:7
+    ports:
+      t6379:
+        containerPort: 6379
+        servicePort: 6379
+    mounts:
+      redis-data:
+        path: /data
+        pvc:
+          size: 10Gi

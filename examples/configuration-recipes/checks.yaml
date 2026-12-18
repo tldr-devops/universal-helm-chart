@@ -1,0 +1,70 @@
+expect:
+  # --- imagePullSecrets: global and per-app override ---
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.template.spec.imagePullSecrets.0.name: registry-credentials
+      spec.template.spec.containers.0.env.0.name: APP_CONFIG
+      spec.template.spec.containers.0.env.0.valueFrom.configMapKeyRef.name: demo-api-app-config
+      spec.template.spec.containers.0.env.0.valueFrom.configMapKeyRef.key: settings
+      spec.template.spec.containers.0.env.1.name: DB_PASSWORD
+      spec.template.spec.containers.0.env.1.valueFrom.secretKeyRef.name: existing-db-creds
+      spec.template.spec.containers.0.env.1.valueFrom.secretKeyRef.key: password
+
+  - kind: Deployment
+    name: demo-worker
+    fields:
+      spec.template.spec.imagePullSecrets.0.name: worker-registry-credentials
+      spec.template.spec.containers.0.env.0.name: API_TOKEN
+      spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.name: demo-api-token
+      spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.key: token
+      spec.template.spec.containers.0.env.1.name: WORKER_CONFIG
+      spec.template.spec.containers.0.env.1.valueFrom.configMapKeyRef.name: demo-worker-worker-config
+      spec.template.spec.containers.0.env.1.valueFrom.configMapKeyRef.key: settings
+
+  # --- checksum/config annotation on pods referencing app-local configs ---
+  - kind: Deployment
+    name: demo-api
+    fields:
+      'spec.template.metadata.annotations.checksum/config.@startsWith': 91bc78a1
+
+  - kind: Deployment
+    name: demo-worker
+    fields:
+      'spec.template.metadata.annotations.checksum/config.@startsWith': 9e99273f
+
+  # --- ConfigMaps ---
+  - kind: ConfigMap
+    name: demo-api-app-config
+  - kind: ConfigMap
+    name: demo-worker-worker-config
+  - kind: ConfigMap
+    name: demo-shared-config
+
+  # --- ExternalSecret with refreshInterval (rotation) ---
+  - kind: ExternalSecret
+    name: demo-api-token
+    fields:
+      spec.refreshInterval: 15m
+      spec.secretStoreRef.name: production
+      spec.secretStoreRef.kind: ClusterSecretStore
+      spec.target.name: demo-api-token
+      spec.data.0.secretKey: token
+      spec.data.0.remoteRef.key: production/api-token
+      spec.data.0.remoteRef.property: token
+
+  # --- SealedSecret ---
+  - kind: SealedSecret
+    name: demo-worker-token
+    fields:
+      'spec.encryptedData.token.@len': 167
+
+count:
+  Deployment: 2
+  Service: 1
+  ConfigMap: 3
+  ExternalSecret: 1
+  SealedSecret: 1
+
+security:
+  defaultContainerSecurityContext: true

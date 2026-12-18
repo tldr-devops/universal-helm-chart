@@ -1,0 +1,149 @@
+# Assertions for production-deployment dev overlay (values-base.yaml + values-dev.yaml)
+# Validates dev-specific overrides: reduced replicas, disabled PDB, open network policy,
+# smaller HPA bounds, relaxed rollout controls.
+
+expect:
+  # --- Web Deployment (dev overrides) ---
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/web:dev-latest
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: development
+      spec.template.spec.containers.0.env.1.name: DEBUG
+      spec.template.spec.containers.0.env.1.value: "true"
+      spec.template.spec.containers.0.resources.requests.cpu: "100m"
+      spec.template.spec.containers.0.resources.limits.memory: 512Mi
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+
+  # HPA for web (dev bounds)
+  - kind: HorizontalPodAutoscaler
+    name: demo-web-hpa
+    fields:
+      spec.scaleTargetRef.name: demo-web
+      spec.minReplicas: 1
+      spec.maxReplicas: 5
+
+  # NetworkPolicy open in dev
+  - kind: NetworkPolicy
+    name: demo-web-policy
+    fields:
+      spec.policyTypes.0: Ingress
+
+  # --- API Deployment (dev overrides) ---
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/api:dev-latest
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: development
+      spec.template.spec.containers.0.resources.requests.cpu: "250m"
+
+  # HPA for api (dev bounds)
+  - kind: HorizontalPodAutoscaler
+    name: demo-api-hpa
+    fields:
+      spec.scaleTargetRef.name: demo-api
+      spec.minReplicas: 1
+      spec.maxReplicas: 5
+
+  # NetworkPolicy open for api in dev
+  - kind: NetworkPolicy
+    name: demo-api-policy
+    fields:
+      spec.policyTypes.0: Ingress
+
+  # --- Database StatefulSet (dev overrides) ---
+  - kind: StatefulSet
+    name: demo-database
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/postgres:16
+      spec.template.spec.containers.0.env.0.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.0.value: debug
+      spec.template.spec.containers.0.resources.requests.cpu: "250m"
+      spec.volumeClaimTemplates.0.spec.resources.requests.storage: 10Gi
+
+  # --- Cache Deployment (dev overrides) ---
+  - kind: Deployment
+    name: demo-cache
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/redis:7-alpine
+      spec.template.spec.containers.0.resources.requests.cpu: "50m"
+      spec.template.spec.containers.0.resources.limits.memory: 512Mi
+
+  # NetworkPolicy open for cache in dev
+  - kind: NetworkPolicy
+    name: demo-cache-policy
+    fields:
+      spec.policyTypes.@len: 1
+
+  # --- Worker Deployment (dev KEDA overrides) ---
+  - kind: Deployment
+    name: demo-worker
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/worker:dev-latest
+      spec.template.spec.containers.0.env.0.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.0.value: debug
+
+  # ScaledObject for worker (dev bounds)
+  - kind: ScaledObject
+    name: demo-worker-keda
+    fields:
+      spec.scaleTargetRef.name: demo-worker
+      spec.minReplicaCount: 1
+      spec.maxReplicaCount: 10
+      spec.pollingInterval: 60
+      spec.cooldownPeriod: 600
+      spec.triggers.0.metadata.value: "10"
+
+  # NetworkPolicy open for worker in dev
+  - kind: NetworkPolicy
+    name: demo-worker-policy
+    fields:
+      spec.policyTypes.0: Egress
+
+  # --- Migration Job (dev overrides) ---
+  - kind: Job
+    name: demo-migration
+    fields:
+      spec.template.spec.containers.0.image: ghcr.io/example/migration:dev-latest
+      spec.template.spec.containers.0.resources.requests.cpu: "250m"
+      spec.backoffLimit: 3
+      spec.activeDeadlineSeconds: 1800
+
+  # NetworkPolicy open for migration in dev
+  - kind: NetworkPolicy
+    name: demo-migration-policy
+    fields:
+      spec.policyTypes.0: Egress
+
+absent:
+  # PDB disabled in dev for all workloads
+  - kind: PodDisruptionBudget
+    name: demo-web-pdb
+  - kind: PodDisruptionBudget
+    name: demo-api-pdb
+  - kind: PodDisruptionBudget
+    name: demo-database-pdb
+  - kind: PodDisruptionBudget
+    name: demo-worker-pdb
+
+count:
+  Deployment: 4
+  StatefulSet: 1
+  DaemonSet: 0
+  Job: 1
+  HorizontalPodAutoscaler: 2
+  ScaledObject: 1
+  PodDisruptionBudget: 0
+  NetworkPolicy: 6
+  ServiceMonitor: 2
+  PodMonitor: 1
+  PrometheusRule: 2
+
+security: true

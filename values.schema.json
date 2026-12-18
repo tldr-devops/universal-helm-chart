@@ -1,112 +1,179 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "universal-app values",
-  "description": "Public values API of the universal-app chart. Top-level keys and global defaults are validated strictly to catch typos; app-level and operator-native structures stay open-ended by design (escape hatches: overrides, patch, extraObjects, raw specs). Merge order: chart defaults -> global -> apps.<name> -> resource-specific -> overrides -> patches. Lists replace; maps deep-merge.",
+  "description": "Public values API of the universal-app chart. Top-level keys and global defaults are validated strictly to catch typos; app-level and operator-native structures stay open-ended by design (escape hatches: overrides, patch, extraObjects, raw specs). Established app-level interfaces (image, ports, mounts, routes) are typed below with descriptions for IDE completion; all other keys pass through unchanged. Merge order: chart defaults -> global -> apps.<name> -> resource-specific -> overrides -> patches. Lists replace; maps deep-merge.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "global": {
       "type": "object",
+      "description": "Cluster-wide defaults applied to every app unless overridden per app.",
       "additionalProperties": false,
       "properties": {
-        "nameOverride": {"type": "string"},
-        "fullnameOverride": {"type": "string"},
-        "namespace": {"type": "string"},
-        "labels": {"type": "object"},
-        "annotations": {"type": "object"},
-        "imageRegistry": {"type": "string"},
+        "nameOverride": {"type": "string", "description": "Replace the base prefix of every generated name (<P>-<app>[-<resource>])."},
+        "fullnameOverride": {"type": "string", "description": "Replace the full generated name of every resource."},
+        "namespace": {"type": "string", "description": "Target namespace for all generated resources."},
+        "labels": {"type": "object", "description": "Labels added to every generated object (user labels win over standard)."},
+        "annotations": {"type": "object", "description": "Annotations added to every generated object."},
+        "imageRegistry": {"type": "string", "description": "Prefix images lacking an explicit registry host."},
         "imagePullSecrets": {
           "type": "array",
+          "description": "Pod-level pull secrets (string or {name} entries).",
           "items": {}
         },
-        "storageClass": {"type": "string"},
-        "env": {"type": "object"},
-        "envFrom": {"type": "array", "items": {}},
-        "resources": {"type": "object"},
-        "securityContext": {"type": "object"},
-        "containerSecurityContext": {"type": "object"},
-        "nodeSelector": {"type": "object"},
-        "tolerations": {"type": "array", "items": {}},
-        "affinity": {"type": "object"},
-        "topologySpreadConstraints": {"type": "array", "items": {}},
-        "priorityClassName": {"type": "string"},
-        "runtimeClassName": {"type": "string"},
-        "terminationGracePeriodSeconds": {"type": ["integer", "number"]},
-        "allowClusterScopedResources": {"type": "boolean"},
+        "storageClass": {"type": "string", "description": "Default for PVCs / volumeClaimTemplates (\"-\" disables)."},
+        "env": {"type": "object", "description": "Deep-merged per key into every container; app/container value wins per key."},
+        "envFrom": {"type": "array", "description": "Declared for symmetry with env; not consumed by current templates — set envFrom per app/container instead."},
+        "resources": {"type": "object", "description": "Default container resources (deep-merged)."},
+        "securityContext": {"type": "object", "description": "Pod-level securityContext defaults."},
+        "containerSecurityContext": {"type": "object", "description": "Container securityContext defaults (allowPrivilegeEscalation:false, drop ALL)."},
+        "nodeSelector": {"type": "object", "description": "Scheduling default; deep-merged with app value."},
+        "tolerations": {"type": "array", "items": {}, "description": "Scheduling default; replaced wholesale by app-level value when set."},
+        "affinity": {"type": "object", "description": "Scheduling default; replaced wholesale by app-level value when set."},
+        "topologySpreadConstraints": {"type": "array", "items": {}, "description": "Scheduling default; replaced wholesale by app-level value when set."},
+        "priorityClassName": {"type": "string", "description": "Pod priority class name."},
+        "runtimeClassName": {"type": "string", "description": "Pod runtime class name."},
+        "terminationGracePeriodSeconds": {"type": ["integer", "number"], "description": "Pod termination grace period in seconds."},
+        "allowClusterScopedResources": {"type": "boolean", "description": "Gate for ClusterRole/Binding, ClusterSecretStore, ClusterIssuer, CiliumClusterwideNetworkPolicy."},
         "externalSecrets": {
           "type": "object",
+          "description": "External Secrets Operator configuration shared by ExternalSecret, SecretStore, and ClusterSecretStore.",
           "additionalProperties": false,
           "properties": {
-            "apiVersion": {"type": "string"}
+            "apiVersion": {"type": "string", "description": "API version shared by ExternalSecret, SecretStore, and ClusterSecretStore; override only when targeting older ESO CRDs."}
           }
         }
       }
     },
     "apps": {
       "type": "object",
+      "description": "Workload map keyed by app name. Presence of a key enables a workload; there is no enabled flag. Established keys are typed below for IDE completion; all other keys pass through unchanged (additionalProperties). Render-time validation in templates enforces stricter rules (mutual exclusivity, required fields, port/mount/route shapes).",
       "propertyNames": {
         "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
         "maxLength": 63
       },
-      "additionalProperties": {"type": "object"}
+      "additionalProperties": {
+        "type": "object",
+        "description": "A named app. Established chart interfaces are typed below; unknown keys remain accepted as Kubernetes-native or passthrough configuration.",
+        "additionalProperties": true,
+        "properties": {
+        "type": {"type": "string", "description": "Workload kind: Deployment, StatefulSet, DaemonSet, Job, CronJob, or Pod (default Deployment). Render-time validation restricts to these six."},
+        "replicas": {"type": "integer", "description": "Replica count for Deployment/StatefulSet/DaemonSet workloads."},
+        "image": {"type": ["string", "object"], "description": "Container image as a string (repo:tag or repo@digest) or {repository, tag, digest, pullPolicy}. Global imageRegistry prefixes images without an explicit registry host; digest wins over tag."},
+        "command": {"type": "array", "items": {"type": "string"}, "description": "Container entrypoint override."},
+        "args": {"type": "array", "items": {"type": "string"}, "description": "Container command arguments."},
+        "workingDir": {"type": "string", "description": "Container working directory."},
+        "ports": {"type": "object", "description": "Named port map: portName -> {containerPort, protocol?, appProtocol?, servicePort?}. Port names must be valid IANA service names (lowercase alnum/hyphen, max 15 chars, no leading/trailing hyphen). Render-time validation enforces containerPort range [1,65535]."},
+        "env": {"type": "object", "description": "Environment variables (scalar, {value}, {secret:{ref,key}}, {config:{ref,key}}, {fieldRef}, or native valueFrom). Map deep-merged per key with global.env; app/container value wins per key."},
+        "envFrom": {"type": "array", "description": "List of envFrom sources: {config:{ref|name}}, {secret:{ref|name}}, or native configMapRef/secretRef entries. Read at app/container level only."},
+        "mounts": {"type": "object", "description": "Named mount map: mountName -> {path, readOnly?, subPath?, subPathExpr?, exactly one source among pvc/config/secret/emptyDir/volume/raw}. Path must be absolute."},
+        "resources": {"type": "object", "description": "Container resource limits/requests (deep-merged with global.resources)."},
+        "securityContext": {"type": "object", "description": "Pod-level securityContext (deep-merged with global.securityContext)."},
+        "probes": {"type": "object", "description": "Probe definitions: {liveness, readiness, startup}. Each is a native Kubernetes probe object."},
+        "lifecycle": {"type": "object", "description": "Container lifecycle hooks ({postStart, preStop})."},
+        "containers": {"type": "object", "description": "Explicit multi-container map (mutually exclusive with implicit image-level fields: image, command, args, ports, env, envFrom, mounts, resources, probes, lifecycle, workingDir)."},
+        "initContainers": {"type": "object", "description": "Init container map (same container schema as the implicit main container)."},
+        "volumes": {"type": "object", "description": "Canonical volume map referenced by mounts.*.volume.ref."},
+        "services": {"type": "object", "description": "Additional Service resources for this app (open-ended passthrough)."},
+        "configs": {"type": "object", "description": "ConfigMap map: {data:{...}} or {binaryData:{...}}."},
+        "secrets": {"type": "object", "description": "Secret map: {externalSecret:{...}} or {sealedSecret:{...}}."},
+        "persistentVolumeClaims": {"type": "object", "description": "PVC map: {size, storageClass?, accessMode[s]?} or {ref|name}."},
+        "routes": {"type": "object", "description": "Gateway API routes map keyed by kind (http, grpc, tcp, udp, tls). Each kind contains a non-empty map of named routes. The chart renders Routes only; it never creates Gateways."},
+        "autoscaling": {"type": "object", "description": "Autoscaling: {type: HPA|KEDA, minReplicas, maxReplicas, metrics[]}. Exactly one of HPA or KEDA."},
+        "monitoring": {"type": "object", "description": "Monitoring: {serviceMonitors, podMonitors, prometheusRules}."},
+        "disruptionBudget": {"type": ["object", "null"], "description": "PodDisruptionBudget: {minAvailable|maxUnavailable}; null removes an inherited budget."},
+        "networkPolicy": {"type": "object", "description": "NetworkPolicy shorthand: {defaultDeny, ingress[], egress[]}."},
+        "networkPolicies": {"type": "object", "description": "Full NetworkPolicy map (open-ended passthrough)."},
+        "serviceAccount": {"type": "object", "description": "ServiceAccount configuration: {annotations:{...}}."},
+        "serviceAccountName": {"type": "string", "description": "Explicit ServiceAccount name (overrides generated)."},
+        "automountServiceAccountToken": {"type": "boolean", "description": "Whether to automount the service account token."},
+        "nodeSelector": {"type": "object", "description": "Pod nodeSelector (deep-merged with global.nodeSelector)."},
+        "tolerations": {"type": "array", "description": "Pod tolerations (replaces global when set)."},
+        "affinity": {"type": "object", "description": "Pod affinity (replaces global when set)."},
+        "topologySpreadConstraints": {"type": "array", "description": "Pod topology spread constraints (replaces global when set)."},
+        "priorityClassName": {"type": "string", "description": "Pod priority class name."},
+        "runtimeClassName": {"type": "string", "description": "Pod runtime class name."},
+        "schedulerName": {"type": "string", "description": "Pod scheduler name."},
+        "terminationGracePeriodSeconds": {"type": "integer", "description": "Pod termination grace period in seconds."},
+        "dnsPolicy": {"type": "string", "description": "Pod DNS policy."},
+        "dnsConfig": {"type": "object", "description": "Pod DNS config."},
+        "hostAliases": {"type": "array", "description": "Pod host aliases."},
+        "hostNetwork": {"type": "boolean", "description": "Pod host networking."},
+        "hostPID": {"type": "boolean", "description": "PID namespace sharing."},
+        "hostIPC": {"type": "boolean", "description": "IPC namespace sharing."},
+        "enableServiceLinks": {"type": "boolean", "description": "Enable Kubernetes service links."},
+        "restartPolicy": {"type": "string", "description": "Pod/Job restart policy (Kind-specific constraints apply at render time)."},
+        "annotations": {"type": "object", "description": "Workload-level annotations."},
+        "podAnnotations": {"type": "object", "description": "Pod template annotations."},
+        "overrides": {"type": "object", "description": "{metadata, workload, pod} deep-merge patches applied to the generated document."},
+        "extraObjects": {"type": "array", "description": "App-scoped arbitrary Kubernetes objects (passthrough)."},
+        "patches": {"type": "array", "description": "App-scoped patch operations (same shape as root patches)."}
+        }
+      }
     },
     "compose": {
       "type": "object",
+      "description": "Compose frontend, normalized into the same app model (presence enables; no enabled flag).",
       "additionalProperties": true,
       "properties": {
-        "services": {"type": "object"},
-        "volumes": {"type": "object"},
-        "configs": {"type": "object"},
-        "secrets": {"type": "object"}
+        "services": {"type": "object", "description": "Compose services (image, entrypoint/command, user, environment, ports, expose, volumes, configs, secrets, healthcheck, deploy.replicas/resources, restart)."},
+        "volumes": {"type": "object", "description": "Named Compose volumes."},
+        "configs": {"type": "object", "description": "Named Compose configs (inline content)."},
+        "secrets": {"type": "object", "description": "Named Compose secrets (external only)."}
       }
     },
-    "configMaps": {"type": "object", "additionalProperties": {"type": "object"}},
-    "persistentVolumeClaims": {"type": "object", "additionalProperties": {"type": "object"}},
-    "services": {"type": "object", "additionalProperties": {"type": "object"}},
-    "serviceAccounts": {"type": "object", "additionalProperties": {"type": "object"}},
-    "externalSecrets": {"type": "object", "additionalProperties": {"type": "object"}},
-    "secretStores": {"type": "object", "additionalProperties": {"type": "object"}},
-    "clusterSecretStores": {"type": "object", "additionalProperties": {"type": "object"}},
-    "sealedSecrets": {"type": "object", "additionalProperties": {"type": "object"}},
-    "certificates": {"type": "object", "additionalProperties": {"type": "object"}},
-    "issuers": {"type": "object", "additionalProperties": {"type": "object"}},
-    "clusterIssuers": {"type": "object", "additionalProperties": {"type": "object"}},
+    "configMaps": {"type": "object", "description": "Root-level ConfigMap definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "persistentVolumeClaims": {"type": "object", "description": "Root-level PVC definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "services": {"type": "object", "description": "Root-level Service definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "serviceAccounts": {"type": "object", "description": "Root-level ServiceAccount definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "externalSecrets": {"type": "object", "description": "ExternalSecret definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "secretStores": {"type": "object", "description": "SecretStore definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "clusterSecretStores": {"type": "object", "description": "ClusterSecretStore definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "sealedSecrets": {"type": "object", "description": "SealedSecret definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "certificates": {"type": "object", "description": "cert-manager Certificate definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "issuers": {"type": "object", "description": "cert-manager Issuer definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "clusterIssuers": {"type": "object", "description": "cert-manager ClusterIssuer definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
     "rbac": {
       "type": "object",
+      "description": "RBAC roles and bindings.",
       "additionalProperties": false,
       "properties": {
-        "roles": {"type": "object"},
-        "roleBindings": {"type": "object"},
-        "clusterRoles": {"type": "object"},
-        "clusterRoleBindings": {"type": "object"}
+        "roles": {"type": "object", "description": "Role definitions (open-ended passthrough)."},
+        "roleBindings": {"type": "object", "description": "RoleBinding definitions (open-ended passthrough)."},
+        "clusterRoles": {"type": "object", "description": "ClusterRole definitions (open-ended passthrough)."},
+        "clusterRoleBindings": {"type": "object", "description": "ClusterRoleBinding definitions (open-ended passthrough)."}
       }
     },
-    "networkPolicies": {"type": "object", "additionalProperties": {"type": "object"}},
-    "ciliumNetworkPolicies": {"type": "object", "additionalProperties": {"type": "object"}},
-    "ciliumClusterwideNetworkPolicies": {"type": "object", "additionalProperties": {"type": "object"}},
+    "networkPolicies": {"type": "object", "description": "NetworkPolicy definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "ciliumNetworkPolicies": {"type": "object", "description": "CiliumNetworkPolicy definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
+    "ciliumClusterwideNetworkPolicies": {"type": "object", "description": "CiliumClusterwideNetworkPolicy definitions (open-ended passthrough).", "additionalProperties": {"type": "object"}},
     "monitoring": {
       "type": "object",
+      "description": "Prometheus monitoring definitions.",
       "additionalProperties": false,
       "properties": {
-        "serviceMonitors": {"type": "object"},
-        "podMonitors": {"type": "object"},
-        "prometheusRules": {"type": "object"}
+        "serviceMonitors": {"type": "object", "description": "ServiceMonitor definitions (open-ended passthrough)."},
+        "podMonitors": {"type": "object", "description": "PodMonitor definitions (open-ended passthrough)."},
+        "prometheusRules": {"type": "object", "description": "PrometheusRule definitions (open-ended passthrough)."}
       }
     },
     "argocd": {
       "type": "object",
+      "description": "Argo CD application definitions.",
       "additionalProperties": false,
       "properties": {
-        "applications": {"type": "object"},
-        "applicationSets": {"type": "object"}
+        "applications": {"type": "object", "description": "Application definitions (open-ended passthrough)."},
+        "applicationSets": {"type": "object", "description": "ApplicationSet definitions (open-ended passthrough)."}
       }
     },
     "extraObjects": {
       "type": "array",
+      "description": "Arbitrary Kubernetes objects appended to the release (passthrough; lists replace on merge).",
       "items": {}
     },
     "patches": {
       "type": "array",
+      "description": "Release-level JSON Merge Patch / JSON Patch (json6902) operations applied last to matching generated documents (lists replace; later patches win).",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -117,13 +184,13 @@
             "additionalProperties": false,
             "required": ["kind"],
             "properties": {
-              "kind": {"type": "string"},
-              "app": {"type": "string"},
-              "name": {"type": "string"}
+              "kind": {"type": "string", "description": "Resource kind filter (required)."},
+              "app": {"type": "string", "description": "App name filter (optional)."},
+              "name": {"type": "string", "description": "Resource name filter (optional)."}
             }
           },
-          "type": {"enum": ["merge", "json6902"]},
-          "patch": {}
+          "type": {"enum": ["merge", "json6902"], "description": "Patch type: merge (JSON Merge Patch) or json6902 (JSON Patch)."},
+          "patch": {"description": "Merge: object body. json6902: non-empty op list; array-element operations are rejected."}
         }
       }
     }

@@ -11,12 +11,8 @@
 # /var/lib/postgresql/data, which is where the PVC is mounted. Probes use
 # pg_isready, which ships in the postgres image.
 #
-# Deliberately no volumeClaimTemplates here: those renderings are covered by
-# examples/stateful and examples/persistent-storage, but a claim template is
-# mounted by volumeMount name alone and this chart's mounts always also emit
-# a pod Volume, so a VCT-backed mount cannot be expressed in values today.
-# For a single replica the chart PVC mount below persists correctly instead;
-# do not scale this to multiple replicas expecting per-pod claims.
+# This single-replica example uses a standalone PVC mount; the separate
+# statefulset-claims example demonstrates per-replica claim-template mounts.
 
 apps:
   postgres:

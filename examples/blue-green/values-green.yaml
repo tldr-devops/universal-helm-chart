@@ -1,0 +1,20 @@
+# Promote the green workload by replacing the complete backendRefs list.
+apps:
+  blue:
+    routes:
+      http:
+        public:
+          rules:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /
+              backendRefs:
+                - service:
+                    ref: default
+                  port: http
+                  weight: 0
+                - service:
+                    ref: green
+                  port: http
+                  weight: 100

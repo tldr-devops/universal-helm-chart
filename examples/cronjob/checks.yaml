@@ -27,6 +27,16 @@ expect:
       spec.jobTemplate.spec.selector: null
       spec.jobTemplate.spec.manualSelector: null
 
+  - kind: CronJob
+    name: demo-archive
+    fields:
+      spec.schedule: "0 0 1 * *"
+      spec.timeZone: America/New_York
+      spec.suspend: true
+      spec.jobTemplate.spec.template.spec.restartPolicy: Never
+      spec.jobTemplate.spec.selector: null
+      spec.jobTemplate.spec.manualSelector: null
+
 count:
-  CronJob: 2
+  CronJob: 3
 security: true

@@ -1,0 +1,55 @@
+{
+  "Universal app Deployment with Service, probes, and requests": {
+    "scope": "yaml",
+    "prefix": "uapp-deployment",
+    "description": "Minimal universal-app Deployment with named Service port, HTTP probes, and resource requests",
+    "body": [
+      "apps:",
+      "  ${1:web}:",
+      "    replicas: ${2:2}",
+      "    image: ${3:nginx:1.27}",
+      "    ports:",
+      "      http:",
+      "        containerPort: ${4:80}",
+      "        servicePort: ${5:80}",
+      "    probes:",
+      "      readiness:",
+      "        httpGet: {path: /, port: http}",
+      "      liveness:",
+      "        httpGet: {path: /, port: http}",
+      "    resources:",
+      "      requests: {cpu: ${6:50m}, memory: ${7:64Mi}}"
+    ]
+  },
+  "Universal app environment variable from existing Secret": {
+    "scope": "yaml",
+    "prefix": "uapp-secret-env",
+    "description": "Environment variable sourced from an existing Kubernetes Secret key; no secret value is included",
+    "body": [
+      "apps:",
+      "  ${1:web}:",
+      "    env:",
+      "      ${2:API_TOKEN}:",
+      "        secret:",
+      "          name: ${3:existing-secret}",
+      "          key: ${4:token}"
+    ]
+  },
+  "Universal app HTTPRoute for existing Gateway": {
+    "scope": "yaml",
+    "prefix": "uapp-httproute",
+    "description": "HTTPRoute attached to a pre-existing Gateway and routed to this app's named Service port",
+    "body": [
+      "apps:",
+      "  ${1:web}:",
+      "    routes:",
+      "      http:",
+      "        ${2:web}:",
+      "          parentRefs:",
+      "            - name: ${3:existing-gateway}",
+      "          hostnames:",
+      "            - ${4:app.example.test}",
+      "          port: http"
+    ]
+  }
+}

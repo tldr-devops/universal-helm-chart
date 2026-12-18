@@ -1,0 +1,33 @@
+expect:
+  - kind: Deployment
+    name: demo-worker
+    fields:
+      spec.replicas: 3
+      spec.template.spec.containers.0.name: worker
+      spec.template.spec.containers.0.image: ghcr.io/example/worker:2.1
+      spec.template.spec.containers.0.command.0: /app/worker
+      spec.template.spec.containers.0.args.0: --queue=jobs
+      spec.template.spec.containers.0.args.1: --concurrency=4
+      spec.template.spec.containers.0.env.0.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.0.value: info
+      spec.template.spec.containers.0.env.1.name: QUEUE_URL
+      spec.template.spec.containers.0.env.1.valueFrom.configMapKeyRef.name: demo-worker-config
+      spec.template.spec.containers.0.resources.requests.cpu: 100m
+      spec.template.spec.containers.0.resources.limits.memory: 512Mi
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+  - kind: ScaledObject
+    name: demo-worker-keda
+    fields:
+      spec.scaleTargetRef.kind: Deployment
+      spec.scaleTargetRef.name: demo-worker
+      spec.minReplicaCount: 1
+      spec.maxReplicaCount: 50
+      spec.pollingInterval: 30
+      spec.cooldownPeriod: 300
+      spec.triggers.0.type: rabbitmq
+      spec.triggers.0.metadata.queue: jobs
+count:
+  Deployment: 1
+  ScaledObject: 1
+  ConfigMap: 1
+security: true

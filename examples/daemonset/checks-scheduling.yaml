@@ -1,0 +1,13 @@
+expect:
+  - kind: DaemonSet
+    name: demo-log-agent
+    fields:
+      spec.template.spec.nodeSelector.disktype: ssd
+      spec.template.spec.tolerations.0.key: example-key
+      spec.template.spec.tolerations.0.operator: Exists
+      spec.template.spec.tolerations.0.effect: NoSchedule
+      spec.template.spec.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution.0.weight: 1
+      spec.template.spec.hostNetwork: null
+      spec.template.spec.hostPID: null
+      spec.template.spec.hostIPC: null
+security: true

@@ -1,0 +1,192 @@
+# Assertions for production-deployment base (values-base.yaml)
+# Validates stateless web/api availability, one PostgreSQL primary with one per-pod
+# storage claim, a shared single-instance Redis Deployment and compatible security.
+
+expect:
+  # --- Web Deployment ---
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 3
+      spec.template.spec.containers.0.image: ghcr.io/example/web:1.0.0
+      spec.template.spec.containers.0.resources.requests.cpu: "250m"
+      spec.template.spec.containers.0.resources.requests.memory: 256Mi
+      spec.template.spec.containers.0.resources.limits.cpu: "1000m"
+      spec.template.spec.containers.0.resources.limits.memory: 1Gi
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      spec.template.spec.containers.0.securityContext.capabilities.drop.0: ALL
+      spec.template.spec.containers.0.securityContext.readOnlyRootFilesystem: true
+      spec.template.spec.containers.0.securityContext.runAsNonRoot: true
+      spec.template.spec.containers.0.securityContext.seccompProfile.type: RuntimeDefault
+
+  # HPA for web
+  - kind: HorizontalPodAutoscaler
+    name: demo-web-hpa
+    fields:
+      spec.scaleTargetRef.name: demo-web
+      spec.minReplicas: 3
+      spec.maxReplicas: 15
+      spec.metrics.0.type: Resource
+      spec.metrics.0.resource.name: cpu
+      spec.metrics.1.type: Resource
+      spec.metrics.1.resource.name: memory
+
+  # PDB for web
+  - kind: PodDisruptionBudget
+    name: demo-web-pdb
+    fields:
+      spec.minAvailable: 2
+
+  # NetworkPolicy for web (defaultDeny)
+  - kind: NetworkPolicy
+    name: demo-web-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+      spec.ingress.@len: 4
+      spec.ingress.2.from.0.namespaceSelector.matchLabels.kubernetes.io/metadata.name: gateway-system
+      spec.ingress.2.ports.0.port: http
+      spec.ingress.3.from.0.namespaceSelector.matchLabels.kubernetes.io/metadata.name: monitoring
+      spec.ingress.3.ports.0.port: metrics
+
+  # ServiceMonitor for web
+  - kind: ServiceMonitor
+    name: demo-web-metrics
+    fields:
+      spec.endpoints.0.port: metrics
+      spec.endpoints.0.path: /metrics
+      spec.endpoints.0.interval: 30s
+
+  # PrometheusRule for web
+  - kind: PrometheusRule
+    name: demo-web-alerts
+    fields:
+      spec.groups.0.name: web.rules
+      spec.groups.0.rules.0.alert: WebHighErrorRate
+
+  # --- API Deployment ---
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 3
+      spec.template.spec.containers.0.image: ghcr.io/example/api:2.1.0
+      spec.template.spec.containers.0.resources.requests.cpu: "500m"
+      spec.template.spec.containers.0.resources.limits.memory: 2Gi
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      spec.template.spec.topologySpreadConstraints.0.topologyKey: topology.kubernetes.io/zone
+      spec.template.spec.topologySpreadConstraints.0.maxSkew: 1
+      spec.template.spec.topologySpreadConstraints.0.whenUnsatisfiable: DoNotSchedule
+      spec.template.spec.topologySpreadConstraints.1.topologyKey: kubernetes.io/hostname
+      spec.template.spec.topologySpreadConstraints.1.whenUnsatisfiable: ScheduleAnyway
+      spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution.0.weight: 100
+
+  # HPA for api
+  - kind: HorizontalPodAutoscaler
+    name: demo-api-hpa
+    fields:
+      spec.scaleTargetRef.name: demo-api
+      spec.minReplicas: 3
+      spec.maxReplicas: 20
+      spec.metrics.0.resource.target.averageUtilization: 65
+      spec.metrics.1.resource.target.averageUtilization: 75
+      spec.behavior.scaleDown.stabilizationWindowSeconds: 600
+      spec.behavior.scaleUp.stabilizationWindowSeconds: 0
+
+  # PDB for api (maxUnavailable)
+  - kind: PodDisruptionBudget
+    name: demo-api-pdb
+    fields:
+      spec.maxUnavailable: 1
+
+  # --- Single PostgreSQL primary StatefulSet (one per-pod claim; not HA) ---
+  - kind: StatefulSet
+    name: demo-database
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/postgres:16
+      spec.template.spec.containers.0.resources.requests.cpu: "1000m"
+      spec.template.spec.containers.0.resources.limits.memory: 4Gi
+      spec.serviceName: demo-database-headless
+      spec.volumeClaimTemplates.0.metadata.name: data
+      spec.volumeClaimTemplates.0.spec.resources.requests.storage: 50Gi
+      spec.template.spec.containers.0.env.1.name: POSTGRES_DB
+      spec.template.spec.containers.0.env.2.name: POSTGRES_PASSWORD
+      spec.template.spec.containers.0.env.2.valueFrom.secretKeyRef.name: database-credentials
+      spec.template.spec.containers.0.env.2.valueFrom.secretKeyRef.key: password
+
+  # --- Shared single-instance Redis Deployment (not replicated/HA) ---
+  - kind: Deployment
+    name: demo-cache
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/redis:7-alpine
+      spec.template.spec.containers.0.resources.requests.cpu: "100m"
+      spec.template.spec.containers.0.ports.0.containerPort: 6379
+
+  # --- Worker Deployment (KEDA) ---
+  - kind: Deployment
+    name: demo-worker
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: ghcr.io/example/worker:3.0.0
+      spec.template.spec.containers.0.resources.requests.cpu: "250m"
+
+  # ScaledObject for worker
+  - kind: ScaledObject
+    name: demo-worker-keda
+    fields:
+      spec.scaleTargetRef.name: demo-worker
+      spec.minReplicaCount: 2
+      spec.maxReplicaCount: 50
+      spec.pollingInterval: 30
+      spec.cooldownPeriod: 300
+      spec.triggers.0.type: rabbitmq
+      spec.triggers.1.type: cpu
+
+  # PDB for worker
+  - kind: PodDisruptionBudget
+    name: demo-worker-pdb
+    fields:
+      spec.minAvailable: 1
+
+  # PodMonitor for worker
+  - kind: PodMonitor
+    name: demo-worker-scrape
+    fields:
+      spec.podMetricsEndpoints.0.port: metrics
+      spec.podMetricsEndpoints.0.path: /stats
+
+  # PrometheusRule for worker
+  - kind: PrometheusRule
+    name: demo-worker-alerts
+    fields:
+      spec.groups.0.name: worker.rules
+      spec.groups.0.rules.0.alert: WorkerQueueBacklog
+
+  # --- Migration Job ---
+  - kind: Job
+    name: demo-migration
+    fields:
+      spec.template.spec.containers.0.image: ghcr.io/example/migration:1.0.0
+      spec.template.spec.containers.0.command.0: /app/migrate
+      spec.backoffLimit: 3
+      spec.ttlSecondsAfterFinished: 86400
+      spec.activeDeadlineSeconds: 3600
+      spec.template.spec.containers.0.securityContext.runAsNonRoot: true
+      spec.template.spec.containers.0.securityContext.runAsUser: 1000
+      spec.template.spec.containers.0.securityContext.fsGroup: 1000
+
+count:
+  Deployment: 4
+  StatefulSet: 1
+  DaemonSet: 0
+  Job: 1
+  HorizontalPodAutoscaler: 2
+  ScaledObject: 1
+  PodDisruptionBudget: 3
+  NetworkPolicy: 6
+  ServiceMonitor: 2
+  PodMonitor: 1
+  PrometheusRule: 2
+
+security: true

@@ -1,0 +1,238 @@
+expect:
+  # --- Services: all five types ---
+  - kind: Service
+    name: demo-frontend
+    fields:
+      spec.type: ClusterIP
+      spec.ports.0.name: http
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+
+  - kind: Service
+    name: demo-frontend-canary-svc
+    fields:
+      spec.type: ClusterIP
+      spec.selector.app.kubernetes.io/name: frontend-canary
+      spec.selector.app.kubernetes.io/instance: demo
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+
+  - kind: Service
+    name: demo-database-db-svc
+    fields:
+      spec.type: ClusterIP
+      spec.selector.app.kubernetes.io/name: database
+      spec.selector.app.kubernetes.io/instance: demo
+      spec.ports.0.port: 5432
+      spec.ports.0.targetPort: 5432
+
+  # Root shared services
+  - kind: Service
+    name: demo-internal-api
+    fields:
+      spec.type: ClusterIP
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: 8080
+      spec.selector.app.kubernetes.io/name: backend
+
+  - kind: Service
+    name: demo-headless-db
+    fields:
+      spec.type: ClusterIP
+      spec.clusterIP: None
+      spec.ports.0.port: 5432
+      spec.selector.app.kubernetes.io/name: database
+
+  - kind: Service
+    name: demo-nodeport-web
+    fields:
+      spec.type: NodePort
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: 8080
+      spec.ports.0.nodePort: 30080
+      spec.selector.app.kubernetes.io/name: frontend
+
+  - kind: Service
+    name: demo-lb-api
+    fields:
+      spec.type: LoadBalancer
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: 8080
+      spec.selector.app.kubernetes.io/name: backend
+
+  - kind: Service
+    name: demo-external-db
+    fields:
+      spec.type: ExternalName
+      spec.externalName: mydb.example.cloud.provider.com
+      spec.ports.0.port: 5432
+
+  # --- Gateway API routes ---
+  # HTTPS attachment via sectionName: https
+  - kind: HTTPRoute
+    name: demo-frontend-public-https
+    fields:
+      spec.parentRefs.0.name: public-gateway
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: app.example.com
+      spec.rules.0.backendRefs.0.name: demo-frontend
+      spec.rules.0.backendRefs.0.port: 80
+
+  # Path-based routing
+  - kind: HTTPRoute
+    name: demo-backend-api-paths
+    fields:
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: api.example.com
+      spec.rules.0.matches.0.path.type: PathPrefix
+      spec.rules.0.matches.0.path.value: /api/v1
+      spec.rules.0.filters.0.type: RequestHeaderModifier
+      spec.rules.0.backendRefs.0.name: demo-backend
+      spec.rules.0.backendRefs.0.port: 80
+      spec.rules.0.backendRefs.0.weight: 100
+
+  # Weighted routing (canary)
+  - kind: HTTPRoute
+    name: demo-frontend-canary
+    fields:
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: canary.example.com
+      spec.rules.0.matches.0.path.type: PathPrefix
+      spec.rules.0.matches.0.path.value: /
+      spec.rules.0.backendRefs.0.name: demo-frontend
+      spec.rules.0.backendRefs.0.port: 80
+      spec.rules.0.backendRefs.0.weight: 90
+      spec.rules.0.backendRefs.1.name: demo-frontend-canary-svc
+      spec.rules.0.backendRefs.1.port: 80
+      spec.rules.0.backendRefs.1.weight: 10
+
+  # Cross-namespace backendRef (native form)
+  - kind: HTTPRoute
+    name: demo-backend-internal-api
+    fields:
+      spec.parentRefs.0.name: internal-gateway
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: http
+      spec.hostnames.0: internal.example.com
+      spec.rules.0.matches.0.path.type: PathPrefix
+      spec.rules.0.matches.0.path.value: /internal
+      spec.rules.0.backendRefs.0.kind: Service
+      spec.rules.0.backendRefs.0.name: external-backend
+      spec.rules.0.backendRefs.0.namespace: external-ns
+      spec.rules.0.backendRefs.0.port: 8080
+
+  - kind: GRPCRoute
+    name: demo-backend-grpc-api
+    fields:
+      spec.parentRefs.0.name: grpc-gateway
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: grpc
+      spec.hostnames.0: grpc.example.com
+      spec.rules.0.matches.0.method.type: Exact
+      spec.rules.0.matches.0.method.service: api.v1.UserService
+      spec.rules.0.matches.0.method.method: GetUser
+      spec.rules.0.backendRefs.0.name: demo-backend
+      spec.rules.0.backendRefs.0.port: 9090
+
+  - kind: TCPRoute
+    name: demo-database-database
+    fields:
+      spec.parentRefs.0.name: tcp-gateway
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: postgres
+      spec.rules.0.backendRefs.0.name: demo-database-db-svc
+      spec.rules.0.backendRefs.0.port: 5432
+
+  - kind: UDPRoute
+    name: demo-backend-syslog
+    fields:
+      spec.parentRefs.0.name: udp-gateway
+      spec.parentRefs.0.namespace: gateway-system
+      spec.rules.0.backendRefs.0.name: external-syslog
+      spec.rules.0.backendRefs.0.port: 514
+
+  - kind: TLSRoute
+    name: demo-backend-tls-passthrough
+    fields:
+      spec.parentRefs.0.name: tls-gateway
+      spec.parentRefs.0.namespace: gateway-system
+      spec.hostnames.0: tls.example.com
+      spec.rules.0.backendRefs.0.name: demo-backend
+      spec.rules.0.backendRefs.0.port: 80
+
+  # --- Stable selectors on workloads and Services ---
+  - kind: Deployment
+    name: demo-frontend
+    fields:
+      spec.template.metadata.labels.app.kubernetes.io/name: frontend
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+
+  - kind: Deployment
+    name: demo-frontend-canary
+    fields:
+      spec.template.metadata.labels.app.kubernetes.io/name: frontend-canary
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+
+  - kind: Deployment
+    name: demo-backend
+    fields:
+      spec.template.metadata.labels.app.kubernetes.io/name: backend
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+
+  - kind: Deployment
+    name: demo-database
+    fields:
+      spec.template.metadata.labels.app.kubernetes.io/name: database
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+
+  # --- NetworkPolicies (scoped, platform limits documented) ---
+  - kind: NetworkPolicy
+    name: demo-deny-all-frontend
+    fields:
+      spec.podSelector.matchLabels.app.kubernetes.io/name: frontend
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+
+  - kind: NetworkPolicy
+    name: demo-allow-gateway-ingress
+    fields:
+      spec.podSelector.matchLabels.app.kubernetes.io/name: frontend
+      spec.policyTypes.0: Ingress
+      spec.ingress.0.from.0.namespaceSelector.matchLabels.gateway: "true"
+      spec.ingress.0.ports.0.port: 8080
+      spec.ingress.0.ports.0.protocol: TCP
+
+  - kind: NetworkPolicy
+    name: demo-allow-backend-egress
+    fields:
+      spec.podSelector.matchLabels.app.kubernetes.io/name: frontend
+      spec.policyTypes.0: Egress
+      spec.egress.0.to.0.podSelector.matchLabels.app.kubernetes.io/name: backend
+      spec.egress.0.ports.0.port: 8080
+      spec.egress.0.ports.0.protocol: TCP
+      spec.egress.1.to.0.namespaceSelector: {}
+      spec.egress.1.ports.0.port: 53
+      spec.egress.1.ports.0.protocol: UDP
+
+  - kind: NetworkPolicy
+    name: demo-backend-policy
+    fields:
+      spec.podSelector.matchLabels.app.kubernetes.io/name: backend
+      spec.policyTypes.0: Ingress
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: frontend
+      spec.ingress.0.ports.0.port: 80
+      spec.ingress.0.ports.0.protocol: TCP
+
+count:
+  Service: 10
+  HTTPRoute: 4
+  GRPCRoute: 1
+  TCPRoute: 1
+  UDPRoute: 1
+  TLSRoute: 1
+  NetworkPolicy: 4
+  Deployment: 4
+
+security:
+  defaultContainerSecurityContext: true

@@ -1,0 +1,126 @@
+expect:
+  # Public entry point: no NetworkPolicy, HTTPRoute via Gateway.
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: docker.io/library/nginx:1.27
+      spec.template.spec.containers.0.ports.0.containerPort: 80
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /etc/nginx/conf.d
+      spec.template.metadata.annotations.checksum/config.@len: 64
+
+  - kind: Service
+    name: demo-web
+    fields:
+      spec.ports.0.port: 80
+      spec.ports.0.targetPort: http
+
+  - kind: ConfigMap
+    name: demo-web-nginx-web
+    fields:
+      data.default.conf: |
+        server {
+          listen 80;
+          location / {
+            proxy_pass http://demo-api:8080;
+          }
+        }
+
+  - kind: HTTPRoute
+    name: demo-web-public
+    fields:
+      spec.rules.0.backendRefs.0.port: 80
+
+  # Scalable backend: HPA on cpu with audited requests; NetworkPolicy allows
+  # only web -> api.
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: docker.io/library/nginx:1.27
+      spec.template.spec.containers.0.ports.0.containerPort: 8080
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /etc/nginx/conf.d
+      spec.template.metadata.annotations.checksum/config.@len: 64
+      spec.template.spec.containers.0.resources.requests.cpu: 100m
+
+  - kind: ConfigMap
+    name: demo-api-nginx-api
+    fields:
+      data.default.conf: |
+        server {
+          listen 8080;
+          location / {
+            default_type text/plain;
+            return 200 "api nginx is reachable\n";
+          }
+        }
+
+  - kind: HorizontalPodAutoscaler
+    name: demo-api-hpa
+    fields:
+      spec.minReplicas: 2
+      spec.maxReplicas: 10
+
+  - kind: NetworkPolicy
+    name: demo-api-policy
+    fields:
+      spec.policyTypes.1: Egress
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: web
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/instance: demo
+      spec.ingress.0.ports.0.port: http
+
+  # Separately scoped singleton storage: 1 replica + ReadWriteOnce PVC binds
+  # to a single node; NetworkPolicy permits verify-store Job -> store only.
+  - kind: Deployment
+    name: demo-store
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: docker.io/library/redis:7
+      spec.template.spec.containers.0.ports.0.containerPort: 6379
+
+  - kind: PersistentVolumeClaim
+    name: demo-store-data
+    fields:
+      spec.accessModes.0: ReadWriteOnce
+      spec.resources.requests.storage: 10Gi
+      spec.storageClassName: standard
+
+  - kind: Service
+    name: demo-store
+    fields:
+      spec.ports.0.port: 6379
+
+  - kind: NetworkPolicy
+    name: demo-store-policy
+    fields:
+      spec.policyTypes.1: Egress
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: verify-store
+      spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/instance: demo
+      spec.ingress.0.ports.0.port: redis
+
+  # Verification Job: confirms Redis connectivity via the store Service.
+  - kind: Job
+    name: demo-verify-store
+    fields:
+      spec.template.spec.containers.0.image: docker.io/library/redis:7
+      spec.template.spec.containers.0.command.0: redis-cli
+      spec.template.spec.containers.0.command.1: -h
+      spec.template.spec.containers.0.command.2: demo-store
+      spec.template.spec.containers.0.command.3: -p
+      spec.template.spec.containers.0.command.4: "6379"
+      spec.template.spec.containers.0.command.5: PING
+      spec.template.spec.restartPolicy: OnFailure
+      spec.backoffLimit: 3
+      spec.activeDeadlineSeconds: 60
+
+count:
+  Deployment: 3
+  ConfigMap: 2
+  Service: 3
+  PersistentVolumeClaim: 1
+  HorizontalPodAutoscaler: 1
+  HTTPRoute: 1
+  NetworkPolicy: 2
+  Job: 1
+
+security: true

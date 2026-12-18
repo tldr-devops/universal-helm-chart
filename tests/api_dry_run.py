@@ -30,6 +30,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import yaml
 
+from _discover_fixtures import discover_fixtures
+
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -61,6 +63,16 @@ OFFICIAL_REPOSITORIES = frozenset(
         "cilium/cilium",
         "argoproj/argo-cd",
     }
+)
+CRD_SOURCE_REPOSITORIES = (
+    "kubernetes-sigs/gateway-api",
+    "cert-manager/cert-manager",
+    "external-secrets/external-secrets",
+    "bitnami/sealed-secrets",
+    "kedacore/keda",
+    "prometheus-operator/prometheus-operator",
+    "cilium/cilium",
+    "argoproj/argo-cd",
 )
 RELEASE_ASSETS = {
     "kubernetes-sigs/gateway-api": frozenset({"experimental-install.yaml"}),
@@ -184,7 +196,7 @@ def validate_github_api_url(url: str) -> None:
     ):
         fail("refusing non-canonical GitHub API path")
     parts = parsed.path[1:].split("/")
-    if len(parts) < 5 or parts[0] != "repos":
+    if len(parts) < 4 or parts[0] != "repos":
         fail("refusing GitHub API endpoint outside the source allowlist")
     repo = f"{parts[1]}/{parts[2]}"
     validate_repository(repo)
@@ -192,6 +204,10 @@ def validate_github_api_url(url: str) -> None:
     if endpoint == ["releases", "latest"]:
         if parsed.query or parsed.fragment:
             fail(f"unexpected release query or fragment for {repo}")
+        return
+    if endpoint == ["releases"]:
+        if parsed.query != "per_page=100" or parsed.fragment:
+            fail(f"unexpected release-list query or fragment for {repo}")
         return
     if endpoint[0] == "contents":
         path = "/".join(endpoint[1:])
@@ -260,16 +276,18 @@ def github_json(url: str, *, token: str | None = None) -> Any:
         fail(f"GitHub API returned invalid JSON for {url}: {exc}")
 
 
-def latest_release(repo: str) -> dict[str, Any]:
-    validate_repository(repo)
-    release = github_json(f"https://api.github.com/repos/{repo}/releases/latest")
-    if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
-        fail(f"no latest stable release metadata for {repo}")
+def validate_stable_release_metadata(repo: str, release: Any) -> dict[str, Any]:
+    if (
+        not isinstance(release, dict)
+        or release.get("draft") is not False
+        or release.get("prerelease") is not False
+    ):
+        fail(f"no stable release metadata for {repo}")
     tag = release.get("tag_name")
     published_at = release.get("published_at")
     html_url = release.get("html_url", "")
     if not isinstance(tag, str) or not tag or not isinstance(published_at, str):
-        fail(f"incomplete latest release metadata for {repo}")
+        fail(f"incomplete stable release metadata for {repo}")
     release_page = urlsplit(html_url)
     if (
         release_page.scheme != "https"
@@ -279,16 +297,136 @@ def latest_release(repo: str) -> dict[str, Any]:
         or release_page.fragment
     ):
         fail(f"unexpected release page for {repo}: {html_url}")
-
-    try:
-        published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
-    except ValueError as exc:
-        fail(f"invalid published_at for {repo}@{tag}: {exc}")
-    age = datetime.now(timezone.utc) - published.astimezone(timezone.utc)
-    if age < MIN_RELEASE_AGE:
-        fail(f"latest stable release {repo}@{tag} is less than 24 hours old; refusing it")
-
+    release_publication_time(repo, release)
     return release
+
+
+def release_timestamp(repo: str, release: dict[str, Any], field: str) -> datetime:
+    value = release.get(field)
+    if not isinstance(value, str):
+        fail(f"incomplete {field} metadata for {repo}@{release.get('tag_name', '<unknown>')}")
+    try:
+        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        fail(f"invalid {field} for {repo}@{release.get('tag_name', '<unknown>')}: {exc}")
+    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        fail(f"release {field} lacks a timezone for {repo}@{release.get('tag_name', '<unknown>')}")
+    return timestamp.astimezone(timezone.utc)
+
+
+def release_publication_time(repo: str, release: dict[str, Any]) -> datetime:
+    return release_timestamp(repo, release, "published_at")
+
+
+def release_created_time(repo: str, release: dict[str, Any]) -> datetime:
+    return release_timestamp(repo, release, "created_at")
+
+
+def require_mature_release(repo: str, release: dict[str, Any], *, now: datetime | None = None) -> None:
+    checked_at = now or datetime.now(timezone.utc)
+    if checked_at - release_publication_time(repo, release) < MIN_RELEASE_AGE:
+        fail(f"latest stable release {repo}@{release['tag_name']} is less than 24 hours old; refusing it")
+
+
+def latest_release_metadata(repo: str) -> dict[str, Any]:
+    validate_repository(repo)
+    release = github_json(f"https://api.github.com/repos/{repo}/releases/latest")
+    return validate_stable_release_metadata(repo, release)
+
+
+def latest_release(repo: str) -> dict[str, Any]:
+    release = latest_release_metadata(repo)
+    require_mature_release(repo, release)
+    return release
+
+
+def mature_release_from_bounded_page(
+    repo: str,
+    latest: dict[str, Any],
+    *,
+    cutoff: datetime,
+) -> dict[str, Any]:
+    url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
+    releases = github_json(url)
+    if not isinstance(releases, list) or len(releases) > 100:
+        fail(f"invalid bounded release list for {repo}")
+    latest_rows = [release for release in releases if isinstance(release, dict) and release.get("tag_name") == latest["tag_name"]]
+    if len(latest_rows) != 1:
+        fail(f"bounded release list did not contain exactly one latest tag for {repo}@{latest['tag_name']}")
+    latest_row = validate_stable_release_metadata(repo, latest_rows[0])
+    if (
+        latest_row.get("html_url") != latest.get("html_url")
+        or latest_row.get("draft") != latest.get("draft")
+        or latest_row.get("prerelease") != latest.get("prerelease")
+        or release_publication_time(repo, latest_row) != release_publication_time(repo, latest)
+        or release_created_time(repo, latest_row) != release_created_time(repo, latest)
+    ):
+        fail(f"latest release metadata disagreed with the bounded release list for {repo}@{latest['tag_name']}")
+    latest_created = release_created_time(repo, latest)
+
+    candidates: list[tuple[datetime, datetime, str, dict[str, Any]]] = []
+    for candidate in releases:
+        if not isinstance(candidate, dict):
+            fail(f"malformed release entry in bounded metadata for {repo}")
+        if candidate.get("draft") is True or candidate.get("prerelease") is True:
+            continue
+        stable = validate_stable_release_metadata(repo, candidate)
+        published = release_publication_time(repo, stable)
+        if published <= cutoff:
+            created = release_created_time(repo, stable)
+            if created > latest_created:
+                fail(f"bounded release metadata was newer than the latest endpoint for {repo}@{stable['tag_name']}")
+            candidates.append((created, published, stable["tag_name"], stable))
+    if not candidates:
+        fail(f"no stable {repo} release at least 24 hours old within the first 100 releases")
+    # Match GitHub's /releases/latest ordering; publication time is only the age cutoff.
+    selected = max(candidates, key=lambda item: (item[0], item[1], item[2]))[3]
+    require_mature_release(repo, selected, now=datetime.now(timezone.utc))
+    return selected
+
+
+def select_mature_release(
+    repo: str,
+    latest: dict[str, Any],
+    *,
+    now: datetime,
+) -> tuple[dict[str, Any], str]:
+    if now - release_publication_time(repo, latest) >= MIN_RELEASE_AGE:
+        return latest, "latest"
+    selected = mature_release_from_bounded_page(repo, latest, cutoff=now - MIN_RELEASE_AGE)
+    return selected, "mature-fallback"
+
+
+def resolve_mature_crd_releases() -> dict[str, dict[str, Any]]:
+    """Resolve all eight official sources, with one bounded fallback page per recent latest."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - MIN_RELEASE_AGE
+    latest: dict[str, dict[str, Any]] = {}
+    failures: list[str] = []
+    for repo in CRD_SOURCE_REPOSITORIES:
+        try:
+            latest[repo] = latest_release_metadata(repo)
+        except GateError as exc:
+            print(f"[release-selection] blocked repo={repo} reason={exc}")
+            failures.append(repo)
+
+    selected: dict[str, dict[str, Any]] = {}
+    for repo in CRD_SOURCE_REPOSITORIES:
+        release = latest.get(repo)
+        if release is None:
+            continue
+        try:
+            selected[repo], selection = select_mature_release(repo, release, now=now)
+            print(
+                f"[release-selection] {repo}@{selected[repo]['tag_name']} "
+                f"published={selected[repo]['published_at']} selection={selection}"
+            )
+        except GateError as exc:
+            print(f"[release-selection] blocked repo={repo} reason={exc}")
+            failures.append(repo)
+    if failures:
+        fail("could not resolve mature official CRD releases for: " + ", ".join(dict.fromkeys(failures)))
+    return selected
 
 
 def release_asset(repo: str, release: dict[str, Any], asset_name: str) -> tuple[bytes, str]:
@@ -484,10 +622,11 @@ def load_asset_crds(
     asset_name: str,
     accepted_groups: set[str],
     *,
+    release: dict[str, Any] | None = None,
     allow_non_crd: bool = False,
     allowed_non_crd: set[tuple[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
-    release = latest_release(repo)
+    release = release or latest_release(repo)
     payload, digest = release_asset(repo, release, asset_name)
     source = f"https://github.com/{repo}/releases/download/{release['tag_name']}/{asset_name}"
     crds, ignored = crds_from_payload(
@@ -518,9 +657,9 @@ def load_raw_crds(
     return release, crds
 
 
-def load_cilium_crds() -> list[dict[str, Any]]:
+def load_cilium_crds(release: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     repo = "cilium/cilium"
-    release = latest_release(repo)
+    release = release or latest_release(repo)
     root = CILIUM_CRD_ROOT
     pending = [root]
     yaml_entries: list[dict[str, Any]] = []
@@ -551,7 +690,12 @@ def load_cilium_crds() -> list[dict[str, Any]]:
     return crds
 
 
-def fetch_official_crds() -> list[dict[str, Any]]:
+def fetch_official_crds(mature_releases: bool = False) -> list[dict[str, Any]]:
+    resolved = resolve_mature_crd_releases() if mature_releases else None
+
+    def crd_release(repo: str) -> dict[str, Any]:
+        return resolved[repo] if resolved is not None else latest_release(repo)
+
     crds: list[dict[str, Any]] = []
     crds.extend(
         load_asset_crds(
@@ -559,6 +703,7 @@ def fetch_official_crds() -> list[dict[str, Any]]:
             "kubernetes-sigs/gateway-api",
             "experimental-install.yaml",
             {"gateway.networking.k8s.io", "gateway.networking.x-k8s.io"},
+            release=crd_release("kubernetes-sigs/gateway-api"),
             allow_non_crd=True,
             allowed_non_crd={
                 ("ValidatingAdmissionPolicy", "safe-upgrades.gateway.networking.k8s.io"),
@@ -572,6 +717,7 @@ def fetch_official_crds() -> list[dict[str, Any]]:
             "cert-manager/cert-manager",
             "cert-manager.crds.yaml",
             {"cert-manager.io", "acme.cert-manager.io"},
+            release=crd_release("cert-manager/cert-manager"),
         )
     )
     _, eso_crds = load_raw_crds(
@@ -579,6 +725,7 @@ def fetch_official_crds() -> list[dict[str, Any]]:
         "external-secrets/external-secrets",
         ESO_CRD_FILE,
         {"external-secrets.io", "generators.external-secrets.io"},
+        release=crd_release("external-secrets/external-secrets"),
     )
     crds.extend(eso_crds)
     crds.extend(
@@ -587,11 +734,12 @@ def fetch_official_crds() -> list[dict[str, Any]]:
             "bitnami/sealed-secrets",
             "controller.yaml",
             {"bitnami.com"},
+            release=crd_release("bitnami/sealed-secrets"),
             allow_non_crd=True,
         )
     )
 
-    keda_release = latest_release("kedacore/keda")
+    keda_release = crd_release("kedacore/keda")
     keda_asset = f"keda-{keda_release['tag_name'].removeprefix('v')}-crds.yaml"
     keda_payload, keda_digest = release_asset("kedacore/keda", keda_release, keda_asset)
     keda_source = f"https://github.com/kedacore/keda/releases/download/{keda_release['tag_name']}/{keda_asset}"
@@ -609,13 +757,14 @@ def fetch_official_crds() -> list[dict[str, Any]]:
             "prometheus-operator/prometheus-operator",
             "stripped-down-crds.yaml",
             {"monitoring.coreos.com"},
+            release=crd_release("prometheus-operator/prometheus-operator"),
         )
     )
-    crds.extend(load_cilium_crds())
+    crds.extend(load_cilium_crds(crd_release("cilium/cilium")))
 
     argo_repo = "argoproj/argo-cd"
     argo_files = tuple(sorted(ARGO_CRD_FILES))
-    argo_release = latest_release(argo_repo)
+    argo_release = crd_release(argo_repo)
     argo_directory = github_json(github_contents_url(argo_repo, "manifests/crds", argo_release["tag_name"]))
     if not isinstance(argo_directory, list):
         fail(f"expected a GitHub file list for {argo_repo}@{argo_release['tag_name']}:manifests/crds")
@@ -736,37 +885,31 @@ def serialize_crd_bundle(crds: list[dict[str, Any]]) -> bytes:
     return manifest
 
 
-def positive_fixtures() -> list[tuple[str, Path]]:
-    if not EXAMPLES.is_dir():
-        fail("examples directory is missing")
-    directories = sorted(path for path in EXAMPLES.iterdir() if path.is_dir())
-    if not directories:
-        fail("no example fixture directories found")
+def positive_fixtures() -> list[tuple[str, list[Path]]]:
+    """Return positive fixtures from discovery (examples/ + tests/fixtures/).
 
-    fixtures: list[tuple[str, Path]] = []
+    Each tuple is (stable_id, [values_paths]).
+    Negative fixtures (checks.yaml with renderFailureMessage) are excluded.
+    """
+    fixture_list = discover_fixtures()
+    fixtures: list[tuple[str, list[Path]]] = []
     excluded = 0
-    missing_values: list[str] = []
-    for directory in directories:
-        values = directory / "values.yaml"
-        if not values.is_file():
-            missing_values.append(directory.name)
-            continue
-        checks = directory / "checks.yaml"
-        if checks.is_file():
+    for fix in fixture_list:
+        checks_path = fix.get("checks")
+        if checks_path:
             try:
-                checks_doc = yaml.safe_load(checks.read_text(encoding="utf-8")) or {}
+                checks_doc = yaml.safe_load(Path(checks_path).read_text(encoding="utf-8")) or {}
             except yaml.YAMLError as exc:
-                fail(f"invalid checks.yaml for {directory.name}: {exc}")
+                fail(f"invalid checks.yaml for {fix['id']}: {exc}")
             if not isinstance(checks_doc, dict):
-                fail(f"checks.yaml for {directory.name} must be a mapping")
+                fail(f"checks.yaml for {fix['id']} must be a mapping")
             if checks_doc.get("renderFailureMessage"):
                 excluded += 1
-                print(f"[fixture] excluded negative example={directory.name} (renderFailureMessage)")
+                print(f"[fixture] excluded negative example={fix['id']} (renderFailureMessage)")
                 continue
-        fixtures.append((directory.name, values))
+        values_paths = [Path(v) for v in fix["values"]]
+        fixtures.append((fix["id"], values_paths))
 
-    if missing_values:
-        fail("example directories without values.yaml: " + ", ".join(missing_values))
     if not fixtures:
         fail("no positive example fixtures found")
     print(f"[fixtures] positive={len(fixtures)} negative_excluded={excluded}")
@@ -778,17 +921,11 @@ def render_fixtures(crds: list[dict[str, Any]]) -> list[Fixture]:
         fail("helm is not available on PATH")
     index = crd_index(crds)
     rendered: list[Fixture] = []
-    for name, values_path in positive_fixtures():
-        command = [
-            "helm",
-            "template",
-            "demo",
-            str(ROOT),
-            "-f",
-            str(values_path),
-            "--namespace",
-            "demo-ns",
-        ]
+    for name, values_paths in positive_fixtures():
+        command = ["helm", "template", "demo", str(ROOT)]
+        for vf in values_paths:
+            command.extend(["-f", str(vf)])
+        command.extend(["--namespace", "demo-ns"])
         result = subprocess.run(
             command,
             stdout=subprocess.PIPE,
@@ -803,15 +940,14 @@ def render_fixtures(crds: list[dict[str, Any]]) -> list[Fixture]:
             fail(f"helm template rendered zero Kubernetes objects for positive example {name}")
         validate_custom_resource_versions(name, documents, index)
 
-        # Keep the Helm bytes intact; flattened documents define the expected result count.
         rendered.append(Fixture(name, "demo-ns", result.stdout, documents))
     print(f"[render] preflighted positive fixture manifests={len(rendered)}")
     return rendered
 
 
-def prepare_inputs() -> tuple[list[dict[str, Any]], bytes, list[Fixture]]:
+def prepare_inputs(mature_releases: bool = False) -> tuple[list[dict[str, Any]], bytes, list[Fixture]]:
     """Resolve the same official CRDs and positive fixtures used by the DinD gate."""
-    official = fetch_official_crds()
+    official = fetch_official_crds(mature_releases)
     local = fixture_crd()
     all_crds = [*official, local]
     crd_manifest = serialize_crd_bundle(all_crds)
@@ -1349,6 +1485,250 @@ def self_test_auth_boundaries() -> None:
     print("[auth-regression] validated metadata only; artifact/redirect/subprocess token boundaries PASS")
 
 
+def self_test_discovery_parity() -> None:
+    """Verify API positive_fixtures matches shell discovery (offline, no network).
+
+    - Calls discover_fixtures() to get the canonical fixture list.
+    - Filters out negatives (renderFailureMessage in checks.yaml).
+    - Calls positive_fixtures() (the API entry point).
+    - Asserts identical fixture ids, values files, and checks.
+    """
+    # Canonical discovery (what run-tests.sh uses)
+    discovered = discover_fixtures()
+
+    # Filter to positive fixtures: no renderFailureMessage
+    positive_discovered = []
+    excluded_count = 0
+    for fix in discovered:
+        checks_path = fix.get("checks")
+        if checks_path:
+            try:
+                checks_doc = yaml.safe_load(Path(checks_path).read_text(encoding="utf-8")) or {}
+            except yaml.YAMLError as exc:
+                fail(f"invalid checks.yaml for {fix['id']}: {exc}")
+            if not isinstance(checks_doc, dict):
+                fail(f"checks.yaml for {fix['id']} must be a mapping")
+            if checks_doc.get("renderFailureMessage"):
+                excluded_count += 1
+                continue
+        positive_discovered.append(fix)
+
+    # API entry point (what envtest/dry-run uses)
+    api_fixtures = positive_fixtures()
+
+    # Build comparable structures
+    # Discovered: (id, sorted(values), checks_path_or_None)
+    disc_map = {
+        fix["id"]: (fix["id"], sorted(fix["values"]), fix.get("checks"))
+        for fix in positive_discovered
+    }
+    # API: (id, sorted(values_paths), checks_path_or_None) — positive_fixtures already excludes negatives
+    api_map = {}
+    for fid, values_paths in api_fixtures:
+        # Find the corresponding discovery entry to get checks
+        disc_entry = next((f for f in positive_discovered if f["id"] == fid), None)
+        checks_path = disc_entry.get("checks") if disc_entry else None
+        api_map[fid] = (fid, sorted(str(p) for p in values_paths), checks_path)
+
+    # Assert exact match
+    if set(disc_map.keys()) != set(api_map.keys()):
+        missing = set(disc_map.keys()) - set(api_map.keys())
+        extra = set(api_map.keys()) - set(disc_map.keys())
+        if missing:
+            fail(f"discovery parity: missing in API: {sorted(missing)}")
+        if extra:
+            fail(f"discovery parity: extra in API: {sorted(extra)}")
+
+    for fid in sorted(disc_map.keys()):
+        if disc_map[fid] != api_map[fid]:
+            fail(f"discovery parity mismatch for {fid}: discovered={disc_map[fid]} api={api_map[fid]}")
+
+    print(f"[discovery-parity] positive={len(api_fixtures)} negative_excluded={excluded_count} PASS")
+
+
+def self_test_mature_release_selection() -> None:
+    """Exercise bounded mature fallback and unchanged latest defaults offline."""
+    from unittest.mock import patch
+
+    module = sys.modules[__name__]
+    now = datetime.now(timezone.utc)
+    eso_repo = "external-secrets/external-secrets"
+    cert_repo = "cert-manager/cert-manager"
+    payload = b"synthetic cert-manager CRD asset for integrity regression only\n"
+    expected_digest = hashlib.sha256(payload).hexdigest()
+
+    def release(
+        repo: str,
+        tag: str,
+        published: datetime,
+        created: datetime,
+        *,
+        prerelease: bool = False,
+        draft: bool = False,
+    ) -> dict[str, Any]:
+        return {
+            "tag_name": tag,
+            "draft": draft,
+            "prerelease": prerelease,
+            "published_at": published.isoformat().replace("+00:00", "Z"),
+            "created_at": created.isoformat().replace("+00:00", "Z"),
+            "html_url": f"https://github.com/{repo}/releases/tag/{tag}",
+            "assets": [],
+        }
+
+    def rejected(label: str, action: Any) -> None:
+        try:
+            action()
+        except GateError:
+            return
+        fail(f"mature-release regression accepted {label}")
+
+    if len(CRD_SOURCE_REPOSITORIES) != 8 or set(CRD_SOURCE_REPOSITORIES) != OFFICIAL_REPOSITORIES:
+        fail("mature-release regression did not cover the exact eight official CRD repositories")
+
+    fresh_latest = release(
+        eso_repo,
+        "helm-chart-3.0.0",
+        now - timedelta(hours=2),
+        now - timedelta(days=1),
+    )
+    newest_mature = release(
+        eso_repo,
+        "helm-chart-2.9.0",
+        now - timedelta(days=2),
+        now - timedelta(days=2),
+    )
+    older_mature = release(
+        eso_repo,
+        "helm-chart-2.8.0",
+        now - timedelta(days=5),
+        now - timedelta(days=5),
+    )
+    prerelease = release(
+        eso_repo,
+        "helm-chart-3.1.0-rc.1",
+        now - timedelta(days=3),
+        now - timedelta(hours=12),
+        prerelease=True,
+    )
+    bounded_page = [fresh_latest, older_mature, prerelease, newest_mature]
+    release_list_url = f"https://api.github.com/repos/{eso_repo}/releases?per_page=100"
+    validate_github_api_url(release_list_url)
+    with patch.object(module, "github_json", return_value=bounded_page) as github_request:
+        selected, selection = select_mature_release(eso_repo, fresh_latest, now=now)
+    if selected["tag_name"] != "helm-chart-2.9.0" or selection != "mature-fallback":
+        fail("mature-release regression did not choose the newest stable release past 24 hours")
+    if github_request.call_args.args[0] != release_list_url:
+        fail("mature-release regression used an unexpected fallback metadata endpoint")
+
+    mature_latest = release(
+        eso_repo,
+        "helm-chart-2.9.1",
+        now - timedelta(days=2),
+        now - timedelta(days=2),
+    )
+    with patch.object(module, "github_json") as github_request:
+        selected, selection = select_mature_release(eso_repo, mature_latest, now=now)
+    if selected is not mature_latest or selection != "latest" or github_request.called:
+        fail("mature-release regression unnecessarily downgraded a mature latest release")
+
+    no_mature_page = [fresh_latest, release(eso_repo, "helm-chart-2.9.0", now - timedelta(hours=23), now - timedelta(days=2))]
+    with patch.object(module, "github_json", return_value=no_mature_page):
+        rejected(
+            "a release list with no stable candidate at least 24 hours old",
+            lambda: mature_release_from_bounded_page(
+                eso_repo,
+                fresh_latest,
+                cutoff=now - MIN_RELEASE_AGE,
+            ),
+        )
+    wrong_source = release("attacker/other", "helm-chart-2.9.0", now - timedelta(days=2), now - timedelta(days=2))
+    with patch.object(module, "github_json", return_value=[fresh_latest, wrong_source]):
+        rejected(
+            "release metadata with a different repository identity",
+            lambda: mature_release_from_bounded_page(
+                eso_repo,
+                fresh_latest,
+                cutoff=now - MIN_RELEASE_AGE,
+            ),
+        )
+
+    fresh_latest_with_fresh_created = release(
+        eso_repo,
+        "helm-chart-3.0.0",
+        now - timedelta(hours=2),
+        now - timedelta(hours=1),
+    )
+    future_created = release(
+        eso_repo,
+        "helm-chart-2.9.1",
+        now - timedelta(days=2),
+        now,
+    )
+    with patch.object(module, "github_json", return_value=[fresh_latest_with_fresh_created, future_created]):
+        rejected(
+            "a bounded release list inconsistent with the official latest endpoint",
+            lambda: mature_release_from_bounded_page(
+                eso_repo,
+                fresh_latest_with_fresh_created,
+                cutoff=now - MIN_RELEASE_AGE,
+            ),
+        )
+
+    with patch.object(module, "github_json", return_value=fresh_latest) as github_request:
+        rejected("a fresh default latest release", lambda: latest_release(eso_repo))
+    if github_request.call_args.args[0] != f"https://api.github.com/repos/{eso_repo}/releases/latest":
+        fail("mature-release regression changed the default latest release endpoint")
+    if github_request.call_args.args[0] != f"https://api.github.com/repos/{eso_repo}/releases/latest":
+        fail("mature-release regression changed the default latest metadata endpoint")
+
+    expected_latest_urls = [f"https://api.github.com/repos/{repo}/releases/latest" for repo in CRD_SOURCE_REPOSITORIES]
+
+    def mature_latest_metadata(url: str) -> dict[str, Any]:
+        repo = url.removeprefix("https://api.github.com/repos/").removesuffix("/releases/latest")
+        if repo not in CRD_SOURCE_REPOSITORIES or url != f"https://api.github.com/repos/{repo}/releases/latest":
+            fail("mature-release regression requested a non-allowlisted metadata URL")
+        return release(repo, "v1.0.0", now - timedelta(days=3), now - timedelta(days=4))
+
+    with patch.object(module, "github_json", side_effect=mature_latest_metadata) as github_request:
+        with contextlib.redirect_stdout(io.StringIO()):
+            resolved = resolve_mature_crd_releases()
+    actual_latest_urls = [call.args[0] for call in github_request.call_args_list]
+    if actual_latest_urls != expected_latest_urls or set(resolved) != OFFICIAL_REPOSITORIES:
+        fail("mature-release regression did not resolve all eight official source metadata records")
+
+    asset_tag = "v1.21.3"
+    asset_release = release(cert_repo, asset_tag, now - timedelta(days=3), now - timedelta(days=4))
+    asset_release["assets"] = [{
+        "name": "cert-manager.crds.yaml",
+        "digest": f"sha256:{expected_digest}",
+        "browser_download_url": f"https://github.com/{cert_repo}/releases/download/{asset_tag}/cert-manager.crds.yaml",
+    }]
+    with patch.object(module, "read_https", return_value=payload):
+        _, actual_digest = release_asset(cert_repo, asset_release, "cert-manager.crds.yaml")
+    if actual_digest != expected_digest:
+        fail("mature-release regression did not retain the release asset SHA-256 check")
+    bad_digest = copy.deepcopy(asset_release)
+    bad_digest["assets"][0]["digest"] = "sha256:" + hashlib.sha256(b"different artifact bytes").hexdigest()
+    with patch.object(module, "read_https", return_value=payload):
+        rejected(
+            "an asset whose bytes disagree with the GitHub SHA-256",
+            lambda: release_asset(cert_repo, bad_digest, "cert-manager.crds.yaml"),
+        )
+
+    try:
+        with patch.object(sys, "argv", [__file__, "--mature-releases", "--dind-container", "synthetic"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                main()
+    except SystemExit as exc:
+        if exc.code != 2:
+            fail("mature-release regression did not reject the override in CI mode")
+    else:
+        fail("mature-release regression allowed the local fallback in CI mode")
+
+    print("[mature-release-regression] eight-source bounded metadata, newest mature fallback, age, identity, digest and latest-default guards PASS (synthetic metadata only)")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dind-container", help="GitHub Actions DinD service container ID; required for a real API dry-run")
@@ -1364,9 +1744,24 @@ def main() -> int:
         help="run the offline mocked per-document dry-run diagnostic regression",
     )
     parser.add_argument(
+        "--self-test-discovery-parity",
+        action="store_true",
+        help="run the offline API vs shell discovery parity check",
+    )
+    parser.add_argument(
+        "--self-test-mature-releases",
+        action="store_true",
+        help="run offline mature-release selection, identity, age, and digest regressions",
+    )
+    parser.add_argument(
         "--prepare-json",
         action="store_true",
         help="emit verified positive fixtures and official CRDs as JSON for the Go envtest runner",
+    )
+    parser.add_argument(
+        "--mature-releases",
+        action="store_true",
+        help="local envtest-only fallback to the newest stable CRD releases at least 24 hours old",
     )
     parser.add_argument(
         "--preflight-only",
@@ -1375,6 +1770,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.mature_releases and not args.prepare_json:
+        parser.error("--mature-releases is local envtest-only and requires --prepare-json")
     if args.self_test_auth:
         if args.preflight_only or args.dind_container or args.self_test_dry_run_diagnostic or args.prepare_json:
             parser.error("--self-test-auth cannot be combined with other modes")
@@ -1385,6 +1782,16 @@ def main() -> int:
             parser.error("--self-test-dry-run-diagnostic cannot be combined with other modes")
         self_test_dry_run_diagnostic()
         return 0
+    if args.self_test_discovery_parity:
+        if args.preflight_only or args.dind_container or args.prepare_json or args.self_test_auth or args.self_test_dry_run_diagnostic:
+            parser.error("--self-test-discovery-parity cannot be combined with other modes")
+        self_test_discovery_parity()
+        return 0
+    if args.self_test_mature_releases:
+        if args.preflight_only or args.dind_container or args.prepare_json or args.self_test_auth or args.self_test_dry_run_diagnostic or args.self_test_discovery_parity:
+            parser.error("--self-test-mature-releases cannot be combined with other modes")
+        self_test_mature_release_selection()
+        return 0
     if args.prepare_json:
         if args.preflight_only or args.dind_container:
             parser.error("--prepare-json cannot be combined with --preflight-only or --dind-container")
@@ -1392,7 +1799,7 @@ def main() -> int:
             # Keep source/render progress out of the machine-readable payload.
             # The Go runner captures the JSON in memory and never logs object values.
             with contextlib.redirect_stdout(sys.stderr):
-                crds, _, fixtures = prepare_inputs()
+                crds, _, fixtures = prepare_inputs(args.mature_releases)
             json.dump(envtest_payload(crds, fixtures), sys.stdout, separators=(",", ":"), default=str, allow_nan=False)
             sys.stdout.write("\n")
             return 0

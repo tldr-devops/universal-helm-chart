@@ -1,21 +1,273 @@
-{{- if .Values.apps }}
-{{- range $app, $cfg := .Values.apps }}
+{{/*
+Enhanced post-install notes (UX-034):
+- Shows merged apps (values.apps + compose.services)
+- Actual resource names and namespace
+- Services (automatic + explicit + root)
+- Gateway API routes
+- Next steps guidance
+- No secret values; empty case; bounded output
+*/}}
+{{- $apps := fromYaml (include "uchart.allApps" .) -}}
+{{- $hasApps := not (empty $apps) -}}
+{{- $namespace := include "uchart.namespace" . -}}
+{{- $release := .Release.Name -}}
+{{- $maxApps := 15 -}}
+{{- $maxPorts := 8 -}}
+{{- $maxSvcs := 6 -}}
+{{- $maxRoutes := 8 -}}
+{{- $maxCMs := 6 -}}
+{{- $maxPVCs := 6 -}}
+{{- $appCount := 0 -}}
 
 =============================================================
-  App: {{ $app }}   ({{ default "Deployment" ($cfg | default dict).type }})
+Release: {{ $release }}  |  Namespace: {{ $namespace }}
 =============================================================
+
+{{- if $hasApps }}
+Applications (merged apps + compose):
+{{- range $app, $cfg := $apps }}
+{{- $appCount = add $appCount 1 -}}
+{{- if le $appCount $maxApps }}
+{{- $appCfg := default dict $cfg -}}
+{{- $kind := default "Deployment" (get $appCfg "type") -}}
+{{- $fullName := include "uchart.resourceName" (dict "root" $ "app" $app) -}}
+  {{ $app }}  ({{ $kind }})
+    Workload: {{ $fullName }}
+
+{{/* Ports summary */}}
+{{- $ports := get $appCfg "ports" | default dict -}}
+{{- if not (empty $ports) }}
+    Ports:
+{{- $portCount := 0 -}}
+{{- range $pn, $pd := $ports }}
+{{- $portCount = add $portCount 1 -}}
+{{- if le $portCount $maxPorts }}
+{{- if kindIs "map" $pd }}
+{{- $pd := default dict $pd -}}
+{{- $cp := get $pd "containerPort" -}}
+{{- $sp := get $pd "servicePort" -}}
+{{- $proto := default "TCP" (get $pd "protocol") -}}
+{{- if $sp }}
+      {{ $pn }}: {{ $cp }} -> {{ $sp }}/{{ $proto }} (svc)
+{{- else }}
+      {{ $pn }}: {{ $cp }}/{{ $proto }} (expose)
 {{- end }}
 {{- else }}
-=============================================================
-  No apps defined.
-  Define workloads under apps.<name> in your values, e.g.:
-
-    apps:
-      api:
-        image: ghcr.io/example/api:1.0
-        ports:
-          http:
-            containerPort: 8080
-            servicePort: 80
-=============================================================
+      {{ $pn }}: {{ $pd }} (containerPort)
 {{- end }}
+{{- end }}
+{{- end }}
+{{- if gt $portCount $maxPorts }}
+      ... ({{ sub $portCount $maxPorts }} more ports not shown)
+{{- end }}
+{{- end }}
+
+{{/* Services: automatic (from ports.*.servicePort) + explicit app services */}}
+{{- $autoPorts := dict -}}
+{{- range $pn, $pd := $ports }}
+{{- if and (kindIs "map" $pd) (hasKey $pd "servicePort") }}
+{{- $_ := set $autoPorts $pn (dict "port" (get $pd "servicePort")) }}
+{{- end }}
+{{- end }}
+{{- if $autoPorts }}
+{{- $svcName := include "uchart.resourceName" (dict "root" $ "app" $app) -}}
+    Service (auto): {{ $svcName }}
+      Internal DNS: {{ $svcName }}.{{ $namespace }}.svc.cluster.local
+{{- range $pn, $pd := $autoPorts }}
+      {{ $pn }}: {{ get $pd "port" }}
+{{- end }}
+{{- end }}
+{{- $svcs := get $appCfg "services" | default dict -}}
+{{- $svcCount := 0 -}}
+{{- range $sn, $scfg := $svcs }}
+{{- $svcCount = add $svcCount 1 -}}
+{{- if le $svcCount $maxSvcs }}
+{{- $svcName := include "uchart.resourceName" (dict "root" $ "app" $app "name" $sn) -}}
+    Service ({{ $sn }}): {{ $svcName }}
+      Internal DNS: {{ $svcName }}.{{ $namespace }}.svc.cluster.local{{- range $spn, $spd := (get $scfg "ports" | default dict) }}{{- $spd := default dict $spd -}}{{- $p := get $spd "port" -}}{{- if $p }}:{{ $p }}{{- break }}{{- end }}{{- end }}
+{{- range $spn, $spd := (get $scfg "ports" | default dict) }}
+{{- $spd := default dict $spd -}}
+{{- $p := get $spd "port" -}}
+{{- $tp := default $spn (get $spd "targetPort") -}}
+      {{ $spn }}: {{ $p }} -> {{ $tp }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if gt $svcCount $maxSvcs }}
+    ... ({{ sub $svcCount $maxSvcs }} more services not shown)
+{{- end }}
+
+{{/* Routes */}}
+{{- $routes := get $appCfg "routes" | default dict -}}
+{{- if not (empty $routes) }}
+    Gateway API Routes:
+{{- $kindMap := dict "http" "HTTPRoute" "grpc" "GRPCRoute" "tcp" "TCPRoute" "udp" "UDPRoute" "tls" "TLSRoute" -}}
+{{- $routeCount := 0 -}}
+{{- range $rk, $group := $routes }}
+{{- $kindName := get $kindMap $rk -}}
+{{- range $rn, $rcfg := $group }}
+{{- $routeCount = add $routeCount 1 -}}
+{{- if le $routeCount $maxRoutes }}
+{{- $routeName := include "uchart.resourceName" (dict "root" $ "app" $app "name" $rn) -}}
+{{- $parents := get $rcfg "parentRefs" | default list -}}
+{{- $parentNames := list -}}
+{{- range $pr := $parents }}
+{{- $parentNames = append $parentNames (printf "%s/%s" (default "" (get $pr "namespace")) (get $pr "name")) }}
+{{- end }}
+      {{ $rn }} ({{ $kindName }}): {{ $routeName }}  [parents: {{ join ", " $parentNames }}]
+{{- $hostnames := get $rcfg "hostnames" | default list -}}
+{{- if $hostnames }}        Configured hostname(s): {{ join ", " $hostnames }} (configuration only; not evidence of DNS resolution, reachability, or TLS validity)
+{{- end }}
+{{- end }}
+
+{{- end }}
+{{- end }}
+{{- if gt $routeCount $maxRoutes }}
+      ... ({{ sub $routeCount $maxRoutes }} more routes not shown)
+{{- end }}
+{{- end }}
+
+{{/* Monitoring resource next step */}}
+{{- $monitoring := get $appCfg "monitoring" | default dict -}}
+{{- if or (get $monitoring "serviceMonitors") (get $monitoring "podMonitors") }}
+    Monitoring resources configured: verify ServiceMonitor/PodMonitor discovery and target health in your Prometheus setup.
+{{- end }}
+
+{{/* ConfigMaps */}}
+{{- $configs := get $appCfg "configs" | default dict -}}
+{{- if not (empty $configs) }}
+    ConfigMaps:
+{{- $cmCount := 0 -}}
+{{- range $cn, $ccfg := $configs }}
+{{- $cmCount = add $cmCount 1 -}}
+{{- if le $cmCount $maxCMs }}
+{{- $cmName := include "uchart.resourceName" (dict "root" $ "app" $app "name" $cn) -}}
+      {{ $cn }}: {{ $cmName }}
+{{- end }}
+{{- end }}
+{{- if gt $cmCount $maxCMs }}
+      ... ({{ sub $cmCount $maxCMs }} more ConfigMaps not shown)
+{{- end }}
+{{- end }}
+
+{{/* PVCs */}}
+{{- $pvcs := get $appCfg "persistentVolumeClaims" | default dict -}}
+{{- if not (empty $pvcs) }}
+    PVCs:
+{{- $pvcCount := 0 -}}
+{{- range $pn, $pcfg := $pvcs }}
+{{- $pvcCount = add $pvcCount 1 -}}
+{{- if le $pvcCount $maxPVCs }}
+{{- $pvcName := include "uchart.resourceName" (dict "root" $ "app" $app "name" $pn) -}}
+{{- $size := get $pcfg "size" -}}
+      {{ $pn }}: {{ $pvcName }}  (size: {{ $size }})
+{{- end }}
+{{- end }}
+{{- if gt $pvcCount $maxPVCs }}
+      ... ({{ sub $pvcCount $maxPVCs }} more PVCs not shown)
+{{- end }}
+{{- end }}
+
+{{/* Autoscaling */}}
+{{- $as := get $appCfg "autoscaling" | default dict -}}
+{{- if not (empty $as) }}
+{{- $atype := default "HPA" (get $as "type") -}}
+{{- $min := get $as "minReplicas" -}}
+{{- $max := get $as "maxReplicas" -}}
+    Autoscaling: {{ $atype }}  (replicas: {{ $min }}-{{ $max }})
+{{- end }}
+
+{{/* NetworkPolicy */}}
+{{- $np := get $appCfg "networkPolicy" | default dict -}}
+{{- if get $np "defaultDeny" }}
+    NetworkPolicy: defaultDeny with custom ingress rules
+{{- end }}
+
+{{- else }}
+    ... ({{ sub (len (keys $apps)) $maxApps }} more apps not shown)
+{{- end }}
+{{- end }}
+
+{{- else }}
+No applications defined.
+
+Define workloads under apps.<name> in your values, e.g.:
+
+  apps:
+    api:
+      image: ghcr.io/example/api:1.0
+      ports:
+        http:
+          containerPort: 8080
+          servicePort: 80
+
+Or use Docker Compose frontend:
+
+  compose:
+    services:
+      web:
+        image: nginx:1.27
+        ports: ["8080:80"]
+{{- end }}
+
+{{/*
+Root-level shared services
+*/}}
+{{- $rootSvcs := .Values.services | default dict -}}
+{{- if not (empty $rootSvcs) }}
+
+Root shared services:
+{{- range $sn, $scfg := $rootSvcs }}
+{{- $svcName := include "uchart.resourceName" (dict "root" $ "name" $sn) -}}
+  {{ $sn }}: {{ $svcName }}
+    Internal DNS: {{ $svcName }}.{{ $namespace }}.svc.cluster.local{{- range $spn, $spd := (get $scfg "ports" | default dict) }}{{- $spd := default dict $spd -}}{{- $p := get $spd "port" -}}{{- if $p }}:{{ $p }}{{- break }}{{- end }}{{- end }}
+{{- range $spn, $spd := (get $scfg "ports" | default dict) }}
+{{- $spd := default dict $spd -}}
+{{- $p := get $spd "port" -}}
+{{- $tp := default $spn (get $spd "targetPort") -}}
+    {{ $spn }}: {{ $p }} -> {{ $tp }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Root ConfigMaps / PVCs / Secrets (summary only, no values)
+*/}}
+{{- $rootCMs := .Values.configMaps | default dict -}}
+{{- if not (empty $rootCMs) }}
+Root ConfigMaps: {{ len (keys $rootCMs) }} defined
+{{- end }}
+{{- $rootPVCs := .Values.persistentVolumeClaims | default dict -}}
+{{- if not (empty $rootPVCs) }}
+Root PVCs: {{ len (keys $rootPVCs) }} defined
+{{- end }}
+{{- $rootSecrets := .Values.externalSecrets | default dict -}}
+{{- if not (empty $rootSecrets) }}
+ExternalSecrets: {{ len (keys $rootSecrets) }} defined
+{{- end }}
+{{- $rootSealed := .Values.sealedSecrets | default dict -}}
+{{- if not (empty $rootSealed) }}
+SealedSecrets: {{ len (keys $rootSealed) }} defined
+{{- end }}
+
+=============================================================
+Upgrade / uninstall data caveat:
+  Chart-managed PVC manifests may be removed by an upgrade or uninstall; rollback does not restore persistent data.
+  Back up and verify recovery procedures before changing or removing PVC definitions.
+
+Next steps:
+=============================================================
+
+  1. Verify workloads:
+       kubectl -n {{ $namespace }} get pods -l app.kubernetes.io/instance={{ $release }}
+  2. Check services:
+       kubectl -n {{ $namespace }} get svc -l app.kubernetes.io/instance={{ $release }}
+  3. Inspect routes (if Gateway API enabled):
+       kubectl get httproute,grpcroute,tcproute,udproute,tlsroute -n {{ $namespace }} -l app.kubernetes.io/instance={{ $release }}
+  4. View logs:
+       kubectl -n {{ $namespace }} logs -l app.kubernetes.io/instance={{ $release }}
+  5. For Compose-based apps, see rendered manifests:
+       helm template {{ $release }} . --namespace {{ $namespace }} -f <your-values.yaml>
+
+Documentation: https://github.com/tldr-devops/universal-helm-chart
+Runbooks: docs/troubleshooting.md | docs/storage.md

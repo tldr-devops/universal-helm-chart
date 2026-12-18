@@ -15,6 +15,15 @@ expect:
       spec.template.spec.volumes.0.configMap.name: demo-log-agent-collector
       spec.template.spec.volumes.0.configMap.items.0.key: fluent-bit.conf
       spec.selector.matchLabels.app.kubernetes.io/name: log-agent
+      # Baseline is schedulable without special labels and has no host access.
+      spec.template.spec.nodeSelector: null
+      spec.template.spec.tolerations: null
+      spec.template.spec.affinity: null
+      spec.template.spec.hostNetwork: null
+      spec.template.spec.hostPID: null
+      spec.template.spec.hostIPC: null
+      # No hostPath volumes are used by this dummy-record example.
+      spec.template.spec.volumes.1: null
 
   - kind: ConfigMap
     name: demo-log-agent-collector

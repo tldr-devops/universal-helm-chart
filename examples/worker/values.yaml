@@ -1,0 +1,41 @@
+apps:
+  worker:
+    # Queue consumer worker (UX-008): a long-running Deployment that pulls
+    # jobs from a queue. Scaled by KEDA based on queue depth.
+    replicas: 3
+    image: ghcr.io/example/worker:2.1
+    command: [/app/worker]
+    args: ["--queue=jobs", "--concurrency=4"]
+    env:
+      LOG_LEVEL:
+        value: info
+      QUEUE_URL:
+        config:
+          ref: worker-config
+          key: queue-url
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    # Event-based autoscaling for the worker pool (UX-008 acceptance).
+    autoscaling:
+      type: KEDA
+      minReplicas: 1
+      maxReplicas: 50
+      pollingInterval: 30
+      cooldownPeriod: 300
+      triggers:
+        - type: rabbitmq
+          metadata:
+            host: rabbitmq:5672
+            queue: jobs
+            mode: QueueLength
+            value: "100"
+
+configMaps:
+  worker-config:
+    data:
+      queue-url: amqp://rabbitmq:5672

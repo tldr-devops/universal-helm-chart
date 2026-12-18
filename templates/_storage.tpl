@@ -179,7 +179,7 @@ include "uchart.podVolumes" (dict "root" $ "appKey" $k "cfg" $cfg)
 {{- range $ms := $mountSets -}}
 {{- range $mn, $m := ($ms | default dict) -}}
 {{- include "uchart.validateLogicalName" (dict "name" $mn "where" (printf "apps.%s mounts" $ctx.appKey)) -}}
-{{- if not (hasKey $entries $mn) -}}
+{{- if and (not (get (default dict $m) "volumeClaimTemplate")) (not (hasKey $entries $mn)) -}}
 {{- $_ := set $entries $mn (include "uchart.mountVolumeSource" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $mn "m" $m "implicits" $implicits)) -}}
 {{- end -}}
 {{- end -}}
@@ -234,6 +234,9 @@ Usage: include "uchart.volumeMounts" (dict "root" $ "appKey" $k "mounts" $mounts
 {{- $ctx := . -}}
 {{- range $mn, $m := ($ctx.mounts | default dict) -}}
 {{- include "uchart.validateLogicalName" (dict "name" $mn "where" (printf "apps.%s mounts" $ctx.appKey)) -}}
+{{- if get (default dict $m) "volumeClaimTemplate" -}}
+{{ printf "- %s\n" (replace "\n" "\n  " (include "uchart.volumeMountEntry" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $mn "m" $m))) }}
+{{- else -}}
 {{- $srcKeys := list "pvc" "config" "secret" "emptyDir" "volume" "raw" -}}
 {{- $count := 0 -}}
 {{- range $sk := $srcKeys -}}{{- if hasKey ($m | default dict) $sk -}}{{- $count = add $count 1 -}}{{- end -}}{{- end -}}
@@ -241,5 +244,6 @@ Usage: include "uchart.volumeMounts" (dict "root" $ "appKey" $k "mounts" $mounts
 {{- include "uchart.fail" (dict "msg" (printf "apps.%s: mounts.%s must define exactly one source among pvc/config/secret/emptyDir/volume/raw" $ctx.appKey $mn)) -}}
 {{- end -}}
 {{ printf "- %s\n" (replace "\n" "\n  " (include "uchart.volumeMountEntry" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $mn "m" $m))) }}
+{{- end -}}
 {{- end -}}
 {{- end -}}

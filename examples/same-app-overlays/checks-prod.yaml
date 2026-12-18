@@ -1,0 +1,133 @@
+# Assertions for production overlay (values-base.yaml + values-prod.yaml)
+# Validates production-specific overrides including HPA
+
+expect:
+  # Deployment with production overrides
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 5
+      spec.template.spec.containers.0.image: ghcr.io/example/web:1.0.0
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: production
+      spec.template.spec.containers.0.env.1.name: FEATURE_FLAGS
+      spec.template.spec.containers.0.env.1.valueFrom.configMapKeyRef.key: flags.json
+      spec.template.spec.containers.0.env.2.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.2.value: warn
+      spec.template.spec.containers.0.resources.requests.cpu: "500m"
+      spec.template.spec.containers.0.resources.requests.memory: 512Mi
+      spec.template.spec.containers.0.resources.limits.cpu: "2000m"
+      spec.template.spec.containers.0.resources.limits.memory: 2Gi
+      # Stable selector labels preserved
+      spec.selector.matchLabels.app.kubernetes.io/name: web
+      spec.selector.matchLabels.app.kubernetes.io/instance: demo
+      spec.template.metadata.labels.app.kubernetes.io/name: web
+      spec.template.metadata.labels.app.kubernetes.io/instance: demo
+      spec.template.metadata.labels.app.kubernetes.io/part-of: platform
+      spec.template.metadata.labels.environment: production
+
+  # Service unchanged
+  - kind: Service
+    name: demo-web
+    fields:
+      spec.selector.app.kubernetes.io/name: web
+      spec.selector.app.kubernetes.io/instance: demo
+
+  # ConfigMaps unchanged
+  - kind: ConfigMap
+    name: demo-web-app-config
+
+  - kind: ConfigMap
+    name: demo-web-feature-flags
+
+  # PVC unchanged
+  - kind: PersistentVolumeClaim
+    name: demo-web-data
+    fields:
+      spec.resources.requests.storage: 5Gi
+
+  # HTTPRoute with production gateway and multiple hostnames
+  - kind: HTTPRoute
+    name: demo-web-public
+    fields:
+      spec.parentRefs.0.name: production-gateway  # Overridden by prod overlay
+      spec.parentRefs.0.namespace: gateway-system
+      spec.parentRefs.0.sectionName: https
+      spec.hostnames.0: web.example.com
+      spec.hostnames.1: www.example.com  # Additional hostname in prod
+      spec.rules.0.backendRefs.0.name: demo-web
+      spec.rules.0.backendRefs.0.port: 80
+
+  # PodDisruptionBudget with minAvailable: 3
+  - kind: PodDisruptionBudget
+    name: demo-web-pdb
+    fields:
+      spec.minAvailable: 3
+
+  # NetworkPolicy with defaultDeny: true
+  - kind: NetworkPolicy
+    name: demo-web-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+      spec.ingress.@len: 0
+      spec.egress.@len: 0
+
+  # CronJob enabled in production with different schedule and resources
+  - kind: CronJob
+    name: demo-web-cleanup
+    fields:
+      spec.schedule: "0 2 * * *"
+      spec.suspend: false
+      spec.jobTemplate.spec.template.spec.containers.0.name: web-cleanup
+      spec.jobTemplate.spec.template.spec.containers.0.image: ghcr.io/example/web:1.0.0
+      spec.jobTemplate.spec.template.spec.containers.0.command.0: /app/cleanup
+      spec.jobTemplate.spec.template.spec.containers.0.env.0.name: LOG_LEVEL
+      spec.jobTemplate.spec.template.spec.containers.0.env.0.value: warn
+      spec.jobTemplate.spec.template.spec.containers.0.resources.requests.cpu: "200m"
+      spec.jobTemplate.spec.template.spec.containers.0.resources.requests.memory: 256Mi
+      spec.jobTemplate.spec.template.spec.containers.0.resources.limits.cpu: "1000m"
+      spec.jobTemplate.spec.template.spec.containers.0.resources.limits.memory: 1Gi
+
+  # HorizontalPodAutoscaler (prod only)
+  - kind: HorizontalPodAutoscaler
+    name: demo-web-hpa
+    fields:
+      spec.scaleTargetRef.apiVersion: apps/v1
+      spec.scaleTargetRef.kind: Deployment
+      spec.scaleTargetRef.name: demo-web
+      spec.minReplicas: 5
+      spec.maxReplicas: 20
+      spec.metrics.0.type: Resource
+      spec.metrics.0.resource.name: cpu
+      spec.metrics.0.resource.target.type: Utilization
+      spec.metrics.0.resource.target.averageUtilization: 70
+      spec.metrics.1.type: Resource
+      spec.metrics.1.resource.name: memory
+      spec.metrics.1.resource.target.type: Utilization
+      spec.metrics.1.resource.target.averageUtilization: 80
+      spec.behavior.scaleDown.stabilizationWindowSeconds: 300
+      spec.behavior.scaleDown.policies.0.type: Percent
+      spec.behavior.scaleDown.policies.0.value: 10
+      spec.behavior.scaleDown.policies.0.periodSeconds: 60
+      spec.behavior.scaleUp.stabilizationWindowSeconds: 0
+      spec.behavior.scaleUp.policies.0.type: Percent
+      spec.behavior.scaleUp.policies.0.value: 100
+      spec.behavior.scaleUp.policies.0.periodSeconds: 15
+      spec.behavior.scaleUp.policies.1.type: Pods
+      spec.behavior.scaleUp.policies.1.value: 4
+      spec.behavior.scaleUp.policies.1.periodSeconds: 15
+      spec.behavior.scaleUp.selectPolicy: Max
+
+count:
+  Deployment: 1
+  Service: 1
+  ConfigMap: 2
+  PersistentVolumeClaim: 1
+  HTTPRoute: 1
+  PodDisruptionBudget: 1
+  NetworkPolicy: 1
+  CronJob: 1
+  HorizontalPodAutoscaler: 1
+
+security: true

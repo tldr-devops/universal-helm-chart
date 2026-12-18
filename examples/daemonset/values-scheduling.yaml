@@ -1,0 +1,20 @@
+# Optional scheduling overlay: requires nodes labeled disktype=ssd. Apply
+# only when that label exists and this placement restriction is intended.
+# Tolerations and affinity below are examples, not required for baseline use.
+apps:
+  log-agent:
+    nodeSelector:
+      disktype: ssd
+    tolerations:
+      - key: "example-key"
+        operator: "Exists"
+        effect: "NoSchedule"
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 1
+            preference:
+              matchExpressions:
+                - key: kubernetes.io/arch
+                  operator: In
+                  values: ["amd64"]

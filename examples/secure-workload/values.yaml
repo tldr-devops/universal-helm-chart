@@ -1,0 +1,32 @@
+# This is a manifest example, not a runtime test. Confirm the selected image
+# supports the requested UID and mount paths before using this pattern in an app.
+apps:
+  secure:
+    image: busybox:1.36
+    command: ["sh", "-c"]
+    args: ["while true; do date > /scratch/heartbeat; sleep 30; done"]
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      readOnlyRootFilesystem: true
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+    serviceAccount:
+      automountServiceAccountToken: false
+    automountServiceAccountToken: false
+    volumes:
+      scratch:
+        emptyDir: {}
+      tmp:
+        emptyDir: {}
+    mounts:
+      scratch:
+        path: /scratch
+        volume:
+          ref: scratch
+      tmp:
+        path: /tmp
+        volume:
+          ref: tmp

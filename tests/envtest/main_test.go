@@ -111,6 +111,29 @@ func TestRequiredCRDsSelectsOnlyReferencedCustomKinds(t *testing.T) {
 	}
 }
 
+func TestFixtureLogNameExposesOnlySafeRepositoryRelativeIDs(t *testing.T) {
+	for _, name := range []string{
+		"examples/basic",
+		"examples/overlay/base",
+		"tests/fixtures/runtime/overlay-dev",
+	} {
+		if got := fixtureLogName(name); got != name {
+			t.Fatalf("safe fixture ID %q was not retained: %q", name, got)
+		}
+	}
+	for _, name := range []string{
+		"../../etc/passwd",
+		"examples/../private",
+		"examples/unsafe name",
+		"examples/fixture\nvalue",
+		"customer/fixture",
+	} {
+		if got := fixtureLogName(name); got != "unknown" {
+			t.Fatalf("unsafe fixture ID %q was exposed: %q", name, got)
+		}
+	}
+}
+
 func TestSafeStatusReasonUsesClosedSet(t *testing.T) {
 	if got := safeStatusReason(string(metav1.StatusReasonInvalid)); got != "Invalid" {
 		t.Fatalf("expected recognized API reason, got %q", got)

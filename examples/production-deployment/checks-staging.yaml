@@ -1,0 +1,158 @@
+# Assertions for production-deployment staging overlay (values-base.yaml + values-staging.yaml)
+# Validates staging-specific overrides: 2-3 replicas, PDB enabled with reduced minAvailable,
+# default-deny network policy, staging gateways, rollout controls present but relaxed.
+
+expect:
+  # --- Web Deployment (staging overrides) ---
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: ghcr.io/example/web:staging-1.0.0
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: staging
+      spec.template.spec.containers.0.resources.requests.cpu: "200m"
+      spec.template.spec.containers.0.resources.limits.memory: 768Mi
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+
+  # HPA for web (staging bounds)
+  - kind: HorizontalPodAutoscaler
+    name: demo-web-hpa
+    fields:
+      spec.scaleTargetRef.name: demo-web
+      spec.minReplicas: 2
+      spec.maxReplicas: 10
+      spec.metrics.0.resource.target.averageUtilization: 75
+
+  # PDB for web (staging: minAvailable 1)
+  - kind: PodDisruptionBudget
+    name: demo-web-pdb
+    fields:
+      spec.minAvailable: 1
+
+  # NetworkPolicy default-deny for web in staging
+  - kind: NetworkPolicy
+    name: demo-web-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+
+  # --- API Deployment (staging overrides) ---
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: ghcr.io/example/api:staging-2.1.0
+      spec.template.spec.containers.0.env.0.name: APP_MODE
+      spec.template.spec.containers.0.env.0.value: staging
+      spec.template.spec.containers.0.resources.requests.cpu: "300m"
+      spec.template.spec.containers.0.resources.limits.memory: 1Gi
+      spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      spec.strategy.rollingUpdate.maxSurge: 25%
+      spec.strategy.rollingUpdate.maxUnavailable: 25%
+      spec.progressDeadlineSeconds: 600
+      spec.minReadySeconds: 10
+      spec.revisionHistoryLimit: 5
+      spec.template.spec.topologySpreadConstraints.0.topologyKey: topology.kubernetes.io/zone
+      spec.template.spec.topologySpreadConstraints.0.maxSkew: 1
+      spec.template.spec.topologySpreadConstraints.0.whenUnsatisfiable: ScheduleAnyway
+      spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution.0.weight: 50
+
+  # HPA for api (staging bounds)
+  - kind: HorizontalPodAutoscaler
+    name: demo-api-hpa
+    fields:
+      spec.scaleTargetRef.name: demo-api
+      spec.minReplicas: 2
+      spec.maxReplicas: 10
+      spec.metrics.0.resource.target.averageUtilization: 70
+
+  # PDB for api (staging: maxUnavailable 1)
+  - kind: PodDisruptionBudget
+    name: demo-api-pdb
+    fields:
+      spec.maxUnavailable: 1
+
+  # --- Singleton database StatefulSet (staging overrides) ---
+  - kind: StatefulSet
+    name: demo-database
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/postgres:16
+      spec.template.spec.containers.0.env.0.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.0.value: warn
+      spec.template.spec.containers.0.resources.requests.cpu: "500m"
+      spec.template.spec.containers.0.resources.limits.memory: 2Gi
+      spec.volumeClaimTemplates.0.spec.resources.requests.storage: 20Gi
+  # --- Cache Deployment (staging overrides) ---
+  - kind: Deployment
+    name: demo-cache
+    fields:
+      spec.replicas: 1
+      spec.template.spec.containers.0.image: ghcr.io/example/redis:7-alpine
+      spec.template.spec.containers.0.resources.requests.cpu: "75m"
+      spec.template.spec.containers.0.resources.limits.memory: 768Mi
+
+  # NetworkPolicy default-deny for cache in staging
+  - kind: NetworkPolicy
+    name: demo-cache-policy
+    fields:
+      spec.policyTypes.0: Ingress
+      spec.policyTypes.1: Egress
+
+  # --- Worker Deployment (staging KEDA overrides) ---
+  - kind: Deployment
+    name: demo-worker
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: ghcr.io/example/worker:staging-3.0.0
+      spec.template.spec.containers.0.env.0.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.0.value: warn
+
+  # ScaledObject for worker (staging bounds)
+  - kind: ScaledObject
+    name: demo-worker-keda
+    fields:
+      spec.scaleTargetRef.name: demo-worker
+      spec.minReplicaCount: 2
+      spec.maxReplicaCount: 25
+      spec.pollingInterval: 30
+      spec.triggers.0.metadata.value: "30"
+
+  # PDB for worker (staging: minAvailable 1)
+  - kind: PodDisruptionBudget
+    name: demo-worker-pdb
+    fields:
+      spec.minAvailable: 1
+
+  # --- Migration Job (staging overrides) ---
+  - kind: Job
+    name: demo-migration
+    fields:
+      spec.template.spec.containers.0.image: ghcr.io/example/migration:staging-1.0.0
+      spec.template.spec.containers.0.resources.requests.cpu: "250m"
+      spec.backoffLimit: 3
+      spec.activeDeadlineSeconds: 3600
+      spec.template.spec.containers.0.securityContext.runAsNonRoot: true
+      spec.template.spec.containers.0.securityContext.runAsUser: 1000
+
+  # NetworkPolicy default-deny for migration in staging
+  - kind: NetworkPolicy
+    name: demo-migration-policy
+    fields:
+      spec.policyTypes.0: Ingress
+
+count:
+  Deployment: 4
+  StatefulSet: 1
+  DaemonSet: 0
+  Job: 1
+  HorizontalPodAutoscaler: 2
+  ScaledObject: 1
+  PodDisruptionBudget: 3
+  NetworkPolicy: 6
+  ServiceMonitor: 2
+  PodMonitor: 1
+  PrometheusRule: 2
+
+security: true

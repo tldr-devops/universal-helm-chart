@@ -10,6 +10,14 @@ expect:
       spec.metrics.0.resource.target.averageUtilization: 70
       spec.behavior.scaleDown.stabilizationWindowSeconds: 300
 
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.template.spec.containers.0.resources.requests.cpu: 100m
+      spec.template.spec.containers.0.resources.requests.memory: 128Mi
+      spec.template.spec.containers.0.resources.limits.cpu: 500m
+      spec.template.spec.containers.0.resources.limits.memory: 512Mi
+
   - kind: ScaledObject
     name: demo-worker-keda
     fields:

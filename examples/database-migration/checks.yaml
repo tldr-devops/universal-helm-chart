@@ -1,0 +1,18 @@
+expect:
+  - kind: Job
+    name: demo-synthetic-schema-migration
+    fields:
+      spec.completions: 1
+      spec.parallelism: 1
+      spec.backoffLimit: 0
+      spec.activeDeadlineSeconds: 300
+      spec.ttlSecondsAfterFinished: 3600
+      spec.template.spec.restartPolicy: Never
+      spec.template.spec.containers.0.image: registry.example.invalid/replace-me/migration-runner:replace-with-version
+      spec.template.spec.containers.0.command.0: /migration/run
+      spec.template.spec.containers.0.args.5: example-v1
+      spec.selector: null
+      spec.manualSelector: null
+count:
+  Job: 1
+security: true

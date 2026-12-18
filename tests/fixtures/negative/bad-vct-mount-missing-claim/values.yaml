@@ -1,0 +1,8 @@
+apps:
+  worker:
+    type: StatefulSet
+    image: nginx:1.27
+    mounts:
+      data:
+        volumeClaimTemplate: true
+        path: /data

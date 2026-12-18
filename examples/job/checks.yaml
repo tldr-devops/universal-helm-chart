@@ -34,7 +34,17 @@ expect:
       spec.selector.matchLabels.app.kubernetes.io/instance: demo
       spec.template.spec.restartPolicy: Never
 
+  - kind: Job
+    name: demo-nightly-report
+    fields:
+      spec.template.spec.restartPolicy: OnFailure
+      spec.backoffLimit: 3
+      spec.ttlSecondsAfterFinished: 1800
+      # ordinary Jobs omit the chart selector; the Job controller generates one
+      spec.selector: null
+      spec.manualSelector: null
+
 count:
-  Job: 3
+  Job: 4
   ConfigMap: 1
 security: true

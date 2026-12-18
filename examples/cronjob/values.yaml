@@ -23,3 +23,11 @@ apps:
     activeDeadlineSeconds: 3600
     image: ghcr.io/example/api:1.4
     command: [/app/report, --monthly]
+
+  archive:
+    type: CronJob
+    schedule: "0 0 1 * *"
+    timeZone: America/New_York
+    suspend: true
+    image: ghcr.io/example/api:1.4
+    command: [/app/archive]

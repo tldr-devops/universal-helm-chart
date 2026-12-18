@@ -1,0 +1,14 @@
+expect:
+  - kind: PersistentVolumeClaim
+    name: demo-app-data
+    fields:
+      metadata.annotations.helm.sh/resource-policy: keep
+
+  - kind: Deployment
+    name: demo-app
+    fields:
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-app-data
+
+count:
+  PersistentVolumeClaim: 1
+  Deployment: 1

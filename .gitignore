@@ -1,5 +1,6 @@
 tests/.out/
 /storage-run-*/
 /verification-report.yaml
+/verification-evidence.yaml
 /tests/__pycache__/
 /tests/envtest/__pycache__/

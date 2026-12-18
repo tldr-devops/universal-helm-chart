@@ -1,0 +1,41 @@
+# Development environment overlay
+# Merges on top of values-base.yaml
+# Key differences: fewer replicas, debug logging, relaxed resources, no network policy, disabled CronJob
+
+global:
+  labels:
+    environment: development
+
+apps:
+  web:
+    replicas: 1
+
+    image: ghcr.io/example/web:dev-latest
+
+    env:
+      LOG_LEVEL: debug
+      APP_MODE: development
+      DEBUG: "true"
+
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+
+    disruptionBudget: null  # Disable PDB in dev
+
+    networkPolicy:
+      defaultDeny: false  # Open for debugging
+
+    routes:
+      http:
+        public:
+          hostnames:
+            - web.dev.example.com
+          # Keep parentRefs from base (public-gateway in gateway-system)
+
+  web-cleanup:
+    suspend: true  # Explicitly disabled in dev

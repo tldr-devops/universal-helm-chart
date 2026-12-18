@@ -19,9 +19,9 @@ expect:
     fields:
       spec.replicas: 3
       spec.template.spec.containers.0.image: ghcr.io/example/api:1.4
-      spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.name: demo-api-database
+      spec.template.spec.containers.0.resources.requests.cpu: 100m
+      spec.template.spec.containers.0.resources.requests.memory: 128Mi
       spec.template.spec.volumes.0.configMap.name: demo-api-application
-      spec.template.spec.volumes.1.persistentVolumeClaim.claimName: demo-api-data
 
   - kind: Service
     name: demo-api
@@ -35,11 +35,6 @@ expect:
       # no SecretStore/ClusterSecretStore is rendered by this example
       spec.secretStoreRef.name: production
       spec.secretStoreRef.kind: ClusterSecretStore
-
-  - kind: PersistentVolumeClaim
-    name: demo-api-data
-    fields:
-      spec.storageClassName: standard
 
   - kind: HTTPRoute
     name: demo-api-public
@@ -70,6 +65,11 @@ expect:
       spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/name: frontend
       spec.ingress.0.from.0.podSelector.matchLabels.app.kubernetes.io/instance: demo
       spec.ingress.0.ports.0.port: http
+      # Gateway data plane: allow ingress from gateway-system namespace
+      # for the HTTPRoute parentRefs -> public in gateway-system.
+      spec.ingress.1.from.0.namespaceSelector.matchLabels.kubernetes.io/metadata.name: gateway-system
+      spec.ingress.1.ports.0.port: http
+      # monitoring namespace is opt-in (not included by default)
 
   - kind: CronJob
     name: demo-cleanup
@@ -96,11 +96,13 @@ count:
   # the referenced ClusterSecretStore/production is external; pin its absence
   SecretStore: 0
   ClusterSecretStore: 0
-  PersistentVolumeClaim: 1
+  # api /data is ephemeral emptyDir (scaled workload, no shared RWO claim)
+  PersistentVolumeClaim: 0
   HTTPRoute: 1
   HorizontalPodAutoscaler: 1
   PodDisruptionBudget: 1
   ServiceMonitor: 1
   NetworkPolicy: 1
   CronJob: 1
+
 security: true

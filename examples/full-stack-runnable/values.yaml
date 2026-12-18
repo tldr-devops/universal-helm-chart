@@ -1,0 +1,157 @@
+# Runnable full-stack interacting stack (UX-003): real public fixture
+# images only, so the stack is installable without placeholder images.
+#
+# Stack: web (nginx) -> api (nginx, HPA) -> store (redis, singleton RWO).
+# Inter-service communication is wired through chart-managed Services:
+# web proxies to api, while the verify-store Job independently checks Redis.
+#
+# Platform policy is opt-in / clearly scoped:
+#   * web (public gateway entry) has NO NetworkPolicy -- platform default
+#     deny is not applied to the entry point.
+#   * api and store opt in with defaultDeny plus scoped fromApp rules
+#     allowing only the declared peer traffic.
+#
+# store is separately scoped singleton storage: 1 replica + a ReadWriteOnce
+# PVC, so the claim binds to a single node and is never shared across
+# replicas (no RWO-vs-scaling conflict).
+#
+# Verification: a one-shot Job `verify-store` uses redis:7 / redis-cli to
+# confirm store (Redis) is reachable via the chart-managed Service `demo-store`
+# on port 6379. It proves Job-to-Service reachability only, not API-to-Redis.
+#
+# Installable: yes. Prerequisites: a default/standard StorageClass for the
+# store PVC, Gateway `public` in namespace gateway-system for the HTTPRoute,
+# and the Prometheus operator only if ServiceMonitors are added elsewhere.
+# Runtime limitation: the Job proves its own Redis Service reachability only;
+# this example does not configure API-to-Redis behavior. Cluster-wide egress
+# policies must permit the Job's DNS and Redis traffic.
+
+global:
+  storageClass: standard
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+apps:
+  # Public entry point: no NetworkPolicy (platform policy opt-in).
+  web:
+    image: docker.io/library/nginx:1.27
+    replicas: 2
+    ports:
+      http:
+        containerPort: 80
+        servicePort: 80
+    configs:
+      nginx-web:
+        data:
+          default.conf: |
+            server {
+              listen 80;
+              location / {
+                proxy_pass http://demo-api:8080;
+              }
+            }
+    mounts:
+      nginx-web:
+        path: /etc/nginx/conf.d
+        config:
+          ref: nginx-web
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: public
+              namespace: gateway-system
+          hostnames:
+            - app.example.com
+          port: http
+
+  # Scalable backend: HPA on cpu with audited resource requests.
+  # Receives traffic from web only (NetworkPolicy fromApp). This nginx serves
+  # HTTP on :8080; it does not connect to Redis.
+  api:
+    image: docker.io/library/nginx:1.27
+    replicas: 2
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 8080
+    configs:
+      nginx-api:
+        data:
+          default.conf: |
+            server {
+              listen 8080;
+              location / {
+                default_type text/plain;
+                return 200 "api nginx is reachable\n";
+              }
+            }
+    mounts:
+      nginx-api:
+        path: /etc/nginx/conf.d
+        config:
+          ref: nginx-api
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    autoscaling:
+      type: HPA
+      minReplicas: 2
+      maxReplicas: 10
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: web
+          ports: [http]
+
+  # Separately scoped singleton storage: one replica + RWO PVC binds to a
+  # single node. Allows the verification Job to reach Redis; no API Redis
+  # client is configured in this example.
+  store:
+    image: docker.io/library/redis:7
+    replicas: 1
+    ports:
+      redis:
+        containerPort: 6379
+        servicePort: 6379
+    persistentVolumeClaims:
+      data:
+        size: 10Gi
+        accessMode: ReadWriteOnce
+    mounts:
+      data:
+        pvc:
+          ref: data
+        path: /data
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: verify-store
+          ports: [redis]
+
+  # Verification Job: redis-cli PING confirms only this Job can reach the
+  # chart-managed Service `demo-store` (port 6379); it is not API→Redis proof.
+  verify-store:
+    type: Job
+    # Fully-qualified to avoid global.imageRegistry prefixing.
+    image: docker.io/library/redis:7
+    command: ["redis-cli", "-h", "demo-store", "-p", "6379", "PING"]
+    restartPolicy: OnFailure
+    backoffLimit: 3
+    activeDeadlineSeconds: 60
+    # No egress NetworkPolicy is added for this Job. A cluster-wide default
+    # deny egress policy may still block DNS or Redis; allow it explicitly.

@@ -1,0 +1,348 @@
+# Production overlay for production-deployment patterns
+# Merges on top of values-base.yaml
+# Key differences: 5 replicas, strict resources, PDB minAvailable > 1,
+# default-deny network policy, production gateways, full HPA, rollout
+# guarantees, hardened security contexts.
+
+global:
+  labels:
+    environment: production
+
+apps:
+  web:
+    replicas: 5
+    image: ghcr.io/example/web:1.0.0@sha256:exampledigestweb123
+
+    env:
+      LOG_LEVEL: warn
+      APP_MODE: production
+
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: 2000m
+        memory: 2Gi
+
+    disruptionBudget:
+      minAvailable: 3
+
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: web
+          ports: [http]
+        - fromApp: api
+          ports: [http]
+        # Requires a NetworkPolicy-enforcing CNI and the standard namespace
+        # name label; Gateway and Prometheus namespace names are cluster-specific.
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: gateway-system
+          ports: [http]
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: monitoring
+          ports: [metrics]
+
+    autoscaling:
+      type: HPA
+      minReplicas: 5
+      maxReplicas: 20
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+        - type: Resource
+          resource:
+            name: memory
+            target:
+              type: Utilization
+              averageUtilization: 80
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Percent
+              value: 10
+              periodSeconds: 60
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Percent
+              value: 100
+              periodSeconds: 15
+            - type: Pods
+              value: 4
+              periodSeconds: 15
+          selectPolicy: Max
+
+    monitoring:
+      metrics:
+        port: metrics
+        path: /metrics
+        interval: 30s
+      prometheusRules:
+        alerts:
+          groups:
+            - name: web.rules
+              rules:
+                - alert: WebHighErrorRate
+                  expr: |
+                    sum(rate(http_requests_total{job="web",code=~"5.."}[5m])) by (instance)
+                    /
+                    sum(rate(http_requests_total{job="web"}[5m])) by (instance)
+                    > 0.05
+                  for: 5m
+                  labels:
+                    severity: critical
+                  annotations:
+                    summary: "High error rate on web"
+                - alert: WebHighLatency
+                  expr: |
+                    histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job="web"}[5m])) by (le))
+                    > 1
+                  for: 5m
+                  labels:
+                    severity: warning
+                  annotations:
+                    summary: "High latency on web"
+
+  api:
+    replicas: 5
+    image: ghcr.io/example/api:2.1.0@sha256:exampledigestapi456
+
+    env:
+      LOG_LEVEL: warn
+      APP_MODE: production
+
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 1Gi
+      limits:
+        cpu: 4000m
+        memory: 4Gi
+
+    disruptionBudget:
+      maxUnavailable: 1
+
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: web
+          ports: [http, grpc]
+        - fromApp: api
+          ports: [http, grpc]
+      egress:
+        - toApp: database
+          ports: [postgresql]
+        - toApp: cache
+          ports: [redis]
+
+    autoscaling:
+      type: HPA
+      minReplicas: 5
+      maxReplicas: 20
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 65
+        - type: Resource
+          resource:
+            name: memory
+            target:
+              type: Utilization
+              averageUtilization: 75
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 600
+        scaleUp:
+          stabilizationWindowSeconds: 0
+
+    monitoring:
+      metrics:
+        port: metrics
+        path: /metrics
+        interval: 15s
+
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: api
+            app.kubernetes.io/instance: demo
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: api
+            app.kubernetes.io/instance: "{{ .Release.Name }}"
+
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/name
+                    operator: In
+                    values:
+                      - api
+                  - key: app.kubernetes.io/instance
+                    operator: In
+                    values:
+                      - demo
+              topologyKey: kubernetes.io/hostname
+
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+    progressDeadlineSeconds: 600
+    minReadySeconds: 10
+    revisionHistoryLimit: 10
+
+  database:
+    image: ghcr.io/example/postgres:16@sha256:exampledigestdb789
+
+    env:
+      POSTGRES_DB: production
+      LOG_LEVEL: warn
+
+    resources:
+      requests:
+        cpu: 2000m
+        memory: 4Gi
+      limits:
+        cpu: 4000m
+        memory: 8Gi
+
+    volumeClaimTemplates:
+      data:
+        size: 100Gi
+        storageClass: fast-ssd
+
+  cache:
+    image: ghcr.io/example/redis:7-alpine@sha256:exampledigestcache012
+
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: api
+          ports: [redis]
+        - fromApp: worker
+          ports: [redis]
+
+  worker:
+    replicas: 3
+    image: ghcr.io/example/worker:3.0.0@sha256:exampledigestworker345
+
+    env:
+      LOG_LEVEL: warn
+      QUEUE_CONCURRENCY: "10"
+
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+
+    disruptionBudget:
+      minAvailable: 2
+
+    networkPolicy:
+      defaultDeny: true
+      egress:
+        - toApp: api
+          ports: [http]
+        - toApp: cache
+          ports: [redis]
+        - toApp: database
+          ports: [postgresql]
+
+    autoscaling:
+      type: KEDA
+      minReplicas: 3
+      maxReplicas: 50
+      pollingInterval: 30
+      cooldownPeriod: 300
+      triggers:
+        - type: rabbitmq
+          metadata:
+            queue: jobs
+            mode: QueueLength
+            value: "50"
+        - type: cpu
+          metadata:
+            type: Utilization
+            value: "70"
+
+    monitoring:
+      podMonitors:
+        scrape:
+          podMetricsEndpoints:
+            - port: metrics
+              path: /stats
+      prometheusRules:
+        alerts:
+          groups:
+            - name: worker.rules
+              rules:
+                - alert: WorkerQueueBacklog
+                  expr: queue_length > 1000
+                  for: 10m
+                  labels:
+                    severity: warning
+
+  migration:
+    image: ghcr.io/example/migration:1.0.0@sha256:exampledigestmig678
+    command: ["/app/migrate"]
+    args: ["up"]
+
+    resources:
+      requests:
+        cpu: 1000m
+        memory: 1Gi
+      limits:
+        cpu: 2000m
+        memory: 2Gi
+
+    backoffLimit: 3
+    ttlSecondsAfterFinished: 86400
+    activeDeadlineSeconds: 3600
+
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      fsGroup: 1000
+
+    networkPolicy:
+      defaultDeny: true
+      egress:
+        - toApp: database
+          ports: [postgresql]

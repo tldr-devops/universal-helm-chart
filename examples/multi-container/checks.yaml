@@ -24,6 +24,7 @@ expect:
       spec.template.spec.containers.0.ports.1.protocol: TCP
       spec.template.spec.containers.0.env.0.name: GLOBAL_VAR
       spec.template.spec.containers.0.env.0.value: from-global
+      spec.template.spec.containers.0.env.1.name: LOG_LEVEL
       spec.template.spec.containers.0.env.1.value: debug
       spec.template.spec.containers.0.env.2.value: plain
       spec.template.spec.containers.0.env.3.name: POD_NAME
@@ -36,10 +37,20 @@ expect:
       spec.template.spec.containers.0.resources.requests.cpu: 50m
       spec.template.spec.containers.0.resources.limits.memory: 512Mi
       spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
+      # shared volume between containers (UX-012)
+      spec.template.spec.volumes.0.name: scratch
+      spec.template.spec.volumes.0.emptyDir: {}
+      spec.template.spec.containers.0.volumeMounts.0.name: scratch
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /scratch
+      spec.template.spec.containers.0.volumeMounts.0.readOnly: false
       spec.template.spec.containers.1.name: envoy
+      spec.template.spec.containers.1.volumeMounts.0.name: scratch
+      spec.template.spec.containers.1.volumeMounts.0.mountPath: /scratch
       spec.template.spec.containers.1.image: envoyproxy/envoy@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
       spec.template.spec.containers.1.env.0.name: GLOBAL_VAR
       spec.template.spec.containers.1.env.0.value: from-global
+      spec.template.spec.containers.1.env.1.name: LOG_LEVEL
+      spec.template.spec.containers.1.env.1.value: info
       spec.template.spec.containers.2.name: otel
       spec.template.spec.initContainers.0.name: migration
       spec.template.spec.initContainers.0.command.0: /app/migrate

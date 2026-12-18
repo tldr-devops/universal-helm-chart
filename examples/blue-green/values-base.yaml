@@ -1,0 +1,50 @@
+apps:
+  blue:
+    type: Deployment
+    replicas: 2
+    image: ghcr.io/example/blue:1.0
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+    routes:
+      http:
+        public:
+          parentRefs:
+            - name: public-gateway
+              namespace: gateway-system
+              sectionName: https
+          hostnames:
+            - app.example.com
+          rules:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /
+              backendRefs:
+                - service:
+                    ref: default
+                  port: http
+                  weight: 100
+                - service:
+                    ref: green
+                  port: http
+                  weight: 0
+    services:
+      green:
+        selector:
+          app.kubernetes.io/name: green
+          app.kubernetes.io/instance: demo
+        ports:
+          http:
+            port: 80
+            targetPort: http
+
+  green:
+    type: Deployment
+    replicas: 2
+    image: ghcr.io/example/green:1.0
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80

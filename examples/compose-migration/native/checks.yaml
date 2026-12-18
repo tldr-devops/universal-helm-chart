@@ -1,0 +1,24 @@
+expect:
+  - kind: Deployment
+    name: demo-web
+  - kind: Service
+    name: demo-web
+  - kind: Deployment
+    name: demo-api
+  - kind: Service
+    name: demo-api
+  - kind: Deployment
+    name: demo-cache
+  - kind: Service
+    name: demo-cache
+  - kind: PersistentVolumeClaim
+    name: demo-web-cache
+  - kind: PersistentVolumeClaim
+    name: demo-api-api-data
+  - kind: PersistentVolumeClaim
+    name: demo-cache-redis-data
+count:
+  Deployment: 3
+  Service: 3
+  PersistentVolumeClaim: 3
+security: true

@@ -1,0 +1,311 @@
+apps:
+  frontend:
+    image: ghcr.io/example/frontend:1.0
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+    routes:
+      http:
+        # HTTPS attachment via parentRefs.sectionName (Gateway listener with TLS)
+        public-https:
+          parentRefs:
+            - name: public-gateway
+              namespace: gateway-system
+              sectionName: https
+          hostnames:
+            - app.example.com
+          port: http
+
+        # Weighted routing (canary) via backendRefs.weight
+        canary:
+          parentRefs:
+            - name: public-gateway
+              namespace: gateway-system
+              sectionName: https
+          hostnames:
+            - canary.example.com
+          rules:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /
+              backendRefs:
+                - service:
+                    ref: default
+                  port: http
+                  weight: 90
+                - service:
+                    ref: canary-svc
+                  port: http
+                  weight: 10
+
+    services:
+      canary-svc:
+        type: ClusterIP
+        selector:
+          app.kubernetes.io/name: frontend-canary
+          app.kubernetes.io/instance: demo
+        ports:
+          http:
+            port: 80
+            targetPort: http
+
+  backend:
+    image: ghcr.io/example/backend:2.0
+    ports:
+      grpc:
+        containerPort: 9090
+        servicePort: 9090
+      http:
+        containerPort: 8080
+        servicePort: 80
+
+    routes:
+      grpc:
+        # gRPC route with method matching
+        grpc-api:
+          parentRefs:
+            - name: grpc-gateway
+              namespace: gateway-system
+              sectionName: grpc
+          hostnames:
+            - grpc.example.com
+          rules:
+            - matches:
+                - method:
+                    type: Exact
+                    service: api.v1.UserService
+                    method: GetUser
+              backendRefs:
+                - service:
+                    ref: default
+                  port: grpc
+
+      http:
+        # Path-based API routing belongs to the backend workload.
+        api-paths:
+          parentRefs:
+            - name: public-gateway
+              namespace: gateway-system
+              sectionName: https
+          hostnames:
+            - api.example.com
+          rules:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /api/v1
+              filters:
+                - type: RequestHeaderModifier
+                  requestHeaderModifier:
+                    add:
+                      - name: X-API-Version
+                        value: "v1"
+              backendRefs:
+                - service:
+                    ref: default
+                  port: http
+                  weight: 100
+
+        # Cross-namespace backendRefs (native form, namespace is allowed there)
+        internal-api:
+          parentRefs:
+            - name: internal-gateway
+              namespace: gateway-system
+              sectionName: http
+          hostnames:
+            - internal.example.com
+          rules:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /internal
+              backendRefs:
+                - kind: Service
+                  name: external-backend
+                  namespace: external-ns
+                  port: 8080
+
+      udp:
+        # UDPRoute for syslog
+        syslog:
+          parentRefs:
+            - name: udp-gateway
+              namespace: gateway-system
+          rules:
+            - backendRefs:
+                - name: external-syslog
+                  port: 514
+
+      tls:
+        # TLSRoute passthrough
+        tls-passthrough:
+          parentRefs:
+            - name: tls-gateway
+              namespace: gateway-system
+          hostnames:
+            - tls.example.com
+          rules:
+            - backendRefs:
+                - service:
+                    ref: default
+                  port: http
+
+  database:
+    image: postgres:16
+    ports:
+      postgres: 5432
+
+    routes:
+      tcp:
+        # TCPRoute for database protocol, ref resolves within this app's services
+        database:
+          parentRefs:
+            - name: tcp-gateway
+              namespace: gateway-system
+              sectionName: postgres
+          rules:
+            - backendRefs:
+                - service:
+                    ref: db-svc
+                  port: postgres
+
+    services:
+      db-svc:
+        selector:
+          app.kubernetes.io/name: database
+          app.kubernetes.io/instance: demo
+        ports:
+          postgres:
+            port: 5432
+            targetPort: 5432
+
+  # Separate render-only canary workload; image is a placeholder.
+  frontend-canary:
+    image: ghcr.io/example/frontend-canary:1.0
+    labels:
+      app.kubernetes.io/name: frontend-canary
+      app.kubernetes.io/instance: demo
+    ports:
+      http:
+        containerPort: 8080
+        servicePort: 80
+
+# Root services demonstrating Service types and internal DNS
+services:
+  # ClusterIP (default) - internal service
+  internal-api:
+    type: ClusterIP
+    ports:
+      http:
+        port: 80
+        targetPort: 8080
+    selector:
+      app.kubernetes.io/name: backend
+
+  # Headless service for direct pod access
+  headless-db:
+    type: ClusterIP
+    clusterIP: None
+    ports:
+      postgres:
+        port: 5432
+        targetPort: 5432
+    selector:
+      app.kubernetes.io/name: database
+
+  # NodePort for external access without LoadBalancer
+  nodeport-web:
+    type: NodePort
+    ports:
+      http:
+        port: 80
+        targetPort: 8080
+        nodePort: 30080
+    selector:
+      app.kubernetes.io/name: frontend
+
+  # LoadBalancer for cloud provider LB
+  lb-api:
+    type: LoadBalancer
+    ports:
+      http:
+        port: 80
+        targetPort: 8080
+    selector:
+      app.kubernetes.io/name: backend
+
+  # ExternalName for external DNS reference (e.g., RDS, external API)
+  external-db:
+    type: ExternalName
+    externalName: mydb.example.cloud.provider.com
+    ports:
+      postgres:
+        port: 5432
+
+# Scoped NetworkPolicies with platform limits documented
+networkPolicies:
+  # Default deny all for frontend namespace
+  deny-all-frontend:
+    podSelector:
+      matchLabels:
+        app.kubernetes.io/name: frontend
+    policyTypes:
+      - Ingress
+      - Egress
+    ingress: []
+    egress: []
+
+  # Allow ingress from Gateway namespace only
+  allow-gateway-ingress:
+    podSelector:
+      matchLabels:
+        app.kubernetes.io/name: frontend
+    policyTypes:
+      - Ingress
+    ingress:
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                gateway: "true"
+        ports:
+          - protocol: TCP
+            port: 8080
+
+  # Allow egress to backend and DNS
+  allow-backend-egress:
+    podSelector:
+      matchLabels:
+        app.kubernetes.io/name: frontend
+    policyTypes:
+      - Egress
+    egress:
+      - to:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/name: backend
+        ports:
+          - protocol: TCP
+            port: 8080
+      - to:
+          - namespaceSelector: {}
+        ports:
+          - protocol: UDP
+            port: 53
+
+  # Backend policy: allow from frontend only
+  backend-policy:
+    podSelector:
+      matchLabels:
+        app.kubernetes.io/name: backend
+    policyTypes:
+      - Ingress
+    ingress:
+      - from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/name: frontend
+        ports:
+          - protocol: TCP
+            port: 80

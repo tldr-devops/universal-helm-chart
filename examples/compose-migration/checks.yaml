@@ -1,0 +1,95 @@
+expect:
+  - kind: Deployment
+    name: demo-web
+    fields:
+      spec.template.spec.containers.0.image: nginx:1.27
+      # Compose healthcheck -> livenessProbe (interval/timeout/retries/start_period)
+      spec.template.spec.containers.0.livenessProbe.exec.command.0: curl
+      spec.template.spec.containers.0.livenessProbe.periodSeconds: 30
+      spec.template.spec.containers.0.livenessProbe.timeoutSeconds: 5
+      spec.template.spec.containers.0.livenessProbe.failureThreshold: 3
+      spec.template.spec.containers.0.livenessProbe.initialDelaySeconds: 10
+      # published port -> named container port + automatic Service
+      spec.template.spec.containers.0.ports.0.name: t80
+      spec.template.spec.containers.0.ports.0.containerPort: 80
+      # named volume -> implicit PVC mount
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-web-cache
+
+  - kind: Service
+    name: demo-web
+    fields:
+      spec.ports.0.name: t80
+      spec.ports.0.port: 8080
+      spec.ports.0.targetPort: t80
+
+  - kind: Deployment
+    name: demo-api
+    fields:
+      spec.replicas: 2
+      spec.template.spec.containers.0.image: ghcr.io/example/api:1.4
+      # entrypoint -> command, command -> args
+      spec.template.spec.containers.0.command.0: /app/server
+      spec.template.spec.containers.0.args.0: --port=9090
+      # user: "1000:1000" -> pod securityContext
+      spec.template.spec.securityContext.runAsUser: 1000
+      spec.template.spec.securityContext.runAsGroup: 1000
+      # environment map -> scalar env
+      spec.template.spec.containers.0.env.0.name: DB_HOST
+      spec.template.spec.containers.0.env.0.value: demo-cache
+      spec.template.spec.containers.0.env.1.name: LOG_LEVEL
+      spec.template.spec.containers.0.env.1.value: info
+      # deploy.resources -> container resources
+      spec.template.spec.containers.0.resources.limits.memory: 256Mi
+      # expose -> container port + automatic Service
+      spec.template.spec.containers.0.ports.0.name: t9090
+      spec.template.spec.containers.0.ports.0.containerPort: 9090
+      # named volume mount
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /data
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-api-api-data
+
+  - kind: Service
+    name: demo-api
+    fields:
+      spec.ports.0.name: t9090
+      spec.ports.0.port: 9090
+      spec.ports.0.targetPort: t9090
+
+  - kind: Deployment
+    name: demo-cache
+    fields:
+      spec.template.spec.containers.0.image: redis:7
+      spec.template.spec.containers.0.ports.0.name: t6379
+      spec.template.spec.containers.0.ports.0.containerPort: 6379
+      spec.template.spec.containers.0.volumeMounts.0.mountPath: /data
+      spec.template.spec.volumes.0.persistentVolumeClaim.claimName: demo-cache-redis-data
+
+  - kind: Service
+    name: demo-cache
+    fields:
+      spec.ports.0.name: t6379
+      spec.ports.0.port: 6379
+      spec.ports.0.targetPort: t6379
+
+  - kind: PersistentVolumeClaim
+    name: demo-web-cache
+    fields:
+      spec.resources.requests.storage: 10Gi
+      spec.accessModes.0: ReadWriteOnce
+
+  - kind: PersistentVolumeClaim
+    name: demo-api-api-data
+    fields:
+      spec.resources.requests.storage: 10Gi
+      spec.accessModes.0: ReadWriteOnce
+
+  - kind: PersistentVolumeClaim
+    name: demo-cache-redis-data
+    fields:
+      spec.resources.requests.storage: 10Gi
+      spec.accessModes.0: ReadWriteOnce
+
+count:
+  Deployment: 3
+  Service: 3
+  PersistentVolumeClaim: 3
+security: true

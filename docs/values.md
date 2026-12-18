@@ -2,6 +2,8 @@
 
 Public API of the chart. Presence of a dictionary key enables a resource; absence disables it.
 
+See the [generated schema inventory](values-schema-reference.md) for a nested table of paths, types, defaults, and descriptions. This inventory supplements this authoritative guide; it does not replace the merge semantics or usage guidance below.
+
 Validated by Helm against [`values.schema.json`](../values.schema.json) whenever you run `helm lint`, `helm template`, `helm install`, or `helm upgrade` with this chart: top-level keys and `global` are strict (`additionalProperties: false`, so typos fail fast); app-level and operator-native structures stay open-ended. This file is the human-readable summary — when in doubt, the rendered output (`helm template`) is authoritative.
 
 ## Merge precedence and list replacement
@@ -33,6 +35,117 @@ apps:
       - {key: dedicated, value: api, effect: NoSchedule}
       - {key: spot, value: "true", effect: PreferNoSchedule}
 ```
+
+### Environment overlays (progressive same-app overlays)
+
+A common pattern is to maintain a single base configuration and layer environment-specific overlays (dev, staging, prod). The chart's merge semantics ensure **stable resource identities** (names, selectors) across all environments while allowing per-environment customization.
+
+```yaml
+# values-base.yaml — common configuration for all environments
+global:
+  labels:
+    app.kubernetes.io/part-of: platform
+apps:
+  web:
+    type: Deployment
+    replicas: 3
+    image: ghcr.io/example/web:1.0.0
+    ports:
+      http: {containerPort: 8080, servicePort: 80}
+    env:
+      LOG_LEVEL: info
+      APP_MODE: production
+    configs:
+      app-config:
+        data:
+          config.yaml: |
+            server: {listen: ":8080"}
+    routes:
+      http:
+        public:
+          parentRefs: [{name: public-gateway, namespace: gateway-system, sectionName: https}]
+          hostnames: [web.example.com]
+          port: http
+
+# values-dev.yaml — development overlay
+global:
+  labels:
+    environment: development
+apps:
+  web:
+    replicas: 1
+    image: ghcr.io/example/web:dev-latest
+    env:
+      LOG_LEVEL: debug
+      APP_MODE: development
+      DEBUG: "true"
+    disruptionBudget: null          # disable PDB in dev
+    networkPolicy:
+      defaultDeny: false            # open for debugging
+    routes:
+      http:
+        public:
+          hostnames: [web.dev.example.com]  # list REPLACES base
+
+# values-staging.yaml — staging overlay
+global:
+  labels:
+    environment: staging
+apps:
+  web:
+    replicas: 2
+    image: ghcr.io/example/web:staging-1.0.0
+    routes:
+      http:
+        public:
+          parentRefs: [{name: staging-gateway, namespace: gateway-system, sectionName: https}]
+          hostnames: [web.staging.example.com]
+
+# values-prod.yaml — production overlay
+global:
+  labels:
+    environment: production
+apps:
+  web:
+    replicas: 5
+    autoscaling:
+      type: HPA
+      minReplicas: 5
+      maxReplicas: 20
+      metrics:
+        - type: Resource
+          resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+    routes:
+      http:
+        public:
+          parentRefs: [{name: production-gateway, namespace: gateway-system, sectionName: https}]
+          hostnames: [web.example.com, www.example.com]  # list REPLACES base (2 entries)
+```
+
+**Key merge behaviors demonstrated:**
+
+| Behavior | Example |
+|----------|---------|
+| **Stable names** | `Deployment/demo-web`, `Service/demo-web`, `HTTPRoute/demo-web-public` identical across all overlays |
+| **Stable selectors** | `app.kubernetes.io/name=web`, `app.kubernetes.io/instance=<release>` never change |
+| **Map deep-merge** | `env:` — base has 3 keys, dev adds `DEBUG` (4 total), staging/prod override values but keep keys |
+| **List replacement** | `hostnames:` — base has 1, dev/staging replace with 1, prod replaces with 2 |
+| **Resource enable/disable** | `disruptionBudget: null` in dev removes PDB; present in base/staging/prod |
+| **Field override** | `replicas`, `image`, `parentRefs.name` change per environment |
+
+**Usage:**
+```bash
+# Development
+helm template demo . -f values-base.yaml -f values-dev.yaml
+
+# Staging
+helm template demo . -f values-base.yaml -f values-staging.yaml
+
+# Production
+helm template demo . -f values-base.yaml -f values-prod.yaml
+```
+
+See [`examples/same-app-overlays/`](../examples/same-app-overlays/) for a complete working example with assertions.
 
 ### Layer 2 — the chart inherits `global` → app → container/resource
 
@@ -84,7 +197,9 @@ Kind-specific: `replicas`, `strategy`, `minReadySeconds`, `revisionHistoryLimit`
 
 Jobs omit `spec.selector` by default (the Job controller generates a unique selector); set `manualSelector: true` on a Job to emit the stable chart selector together with `manualSelector: true`. PVC shorthand (`persistentVolumeClaims`, mount `pvc.size`, `volumeClaimTemplates`, Compose named volumes) defaults `accessModes` to `[ReadWriteOnce]` when neither `accessMode`/`accessModes` nor `overrides.spec.accessModes` is set; an explicit mode is always preserved.
 
-Mutually exclusive: implicit-container shorthand (`image`, `command`, `args`, `ports`, `env`, `envFrom`, `mounts`, `resources`, `probes`, `lifecycle`, `workingDir`) and explicit `containers:` map. App-level `mounts` bind to the implicit container only.
+Mutually exclusive: implicit-container shorthand (`image`, `command`, `args`, `ports`, `env`, `envFrom`, `mounts`, `resources`, `probes`, `lifecycle`, `workingDir`) and explicit `containers:` map; supplying app-level shorthand together with `containers:` fails render-time validation. Use app-level shorthand for one container, or define the complete container configuration under `containers.<name>`. Global defaults still apply to explicit containers, and each container's values win (see [`examples/multi-container/`](../examples/multi-container/) for global `LOG_LEVEL=info` overridden by container `LOG_LEVEL=debug`). App-level container defaults cannot be combined with explicit `containers:`. App-level `mounts` bind to the implicit container only.
+
+StatefulSet per-pod storage uses `volumeClaimTemplates.<key>` plus a mount with the same key and `volumeClaimTemplate: true`. This emits the StatefulSet claim template and a volumeMount named exactly `<key>`; it deliberately does not emit a pod `volumes` entry or a standalone PVC. The reference is validated at render time and is valid only on a StatefulSet. Example: `examples/statefulset-claims`.
 
 Related sub-maps: `containers`, `initContainers`, `volumes`, `services`, `configs`, `secrets`, `persistentVolumeClaims`, `routes.{http,grpc,tcp,udp,tls}`, `autoscaling`, `monitoring`, `disruptionBudget`, `networkPolicy` (+ `networkPolicies`), `serviceAccount`, `extraObjects`, `overrides.{metadata,workload,pod}`, `annotations`, `podAnnotations`.
 

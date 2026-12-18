@@ -1,0 +1,259 @@
+# Staging overlay for production-deployment patterns
+# Merges on top of values-base.yaml
+# Key differences: 2-3 replicas, closer-to-prod resources, PDB enabled with
+# reduced minAvailable, default-deny network policy, staging gateways,
+# rollout controls present but relaxed.
+
+global:
+  labels:
+    environment: staging
+
+apps:
+  web:
+    replicas: 2
+    image: ghcr.io/example/web:staging-1.0.0
+
+    env:
+      LOG_LEVEL: warn
+      APP_MODE: staging
+
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 750m
+        memory: 768Mi
+
+    disruptionBudget:
+      minAvailable: 1
+
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: web
+          ports: [http]
+        - fromApp: api
+          ports: [http]
+
+    autoscaling:
+      type: HPA
+      minReplicas: 2
+      maxReplicas: 10
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 75
+
+    monitoring:
+      metrics:
+        port: metrics
+        path: /metrics
+        interval: 30s
+
+  api:
+    replicas: 2
+    image: ghcr.io/example/api:staging-2.1.0
+
+    env:
+      LOG_LEVEL: warn
+      APP_MODE: staging
+
+    resources:
+      requests:
+        cpu: 300m
+        memory: 384Mi
+      limits:
+        cpu: 1200m
+        memory: 1Gi
+
+    disruptionBudget:
+      maxUnavailable: 1
+
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: web
+          ports: [http, grpc]
+        - fromApp: api
+          ports: [http, grpc]
+      egress:
+        - toApp: database
+          ports: [postgresql]
+        - toApp: cache
+          ports: [redis]
+
+    autoscaling:
+      type: HPA
+      minReplicas: 2
+      maxReplicas: 10
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 70
+
+    monitoring:
+      metrics:
+        port: metrics
+        path: /metrics
+        interval: 30s
+
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: api
+            app.kubernetes.io/instance: "{{ .Release.Name }}"
+
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 50
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/name
+                    operator: In
+                    values:
+                      - api
+                  - key: app.kubernetes.io/instance
+                    operator: In
+                    values:
+                      - "{{ .Release.Name }}"
+              topologyKey: kubernetes.io/hostname
+
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+    progressDeadlineSeconds: 600
+    minReadySeconds: 10
+    revisionHistoryLimit: 5
+
+  database:
+    image: ghcr.io/example/postgres:16
+
+    env:
+      POSTGRES_DB: staging
+      LOG_LEVEL: warn
+
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+
+    volumeClaimTemplates:
+      data:
+        size: 20Gi
+
+  cache:
+    image: ghcr.io/example/redis:7-alpine
+
+    resources:
+      requests:
+        cpu: 75m
+        memory: 256Mi
+      limits:
+        cpu: 375m
+        memory: 768Mi
+
+    networkPolicy:
+      defaultDeny: true
+      ingress:
+        - fromApp: api
+          ports: [redis]
+        - fromApp: worker
+          ports: [redis]
+
+  worker:
+    replicas: 2
+    image: ghcr.io/example/worker:staging-3.0.0
+
+    env:
+      LOG_LEVEL: warn
+      QUEUE_CONCURRENCY: "5"
+
+    resources:
+      requests:
+        cpu: 150m
+        memory: 384Mi
+      limits:
+        cpu: 750m
+        memory: 1Gi
+
+    disruptionBudget:
+      minAvailable: 1
+
+    networkPolicy:
+      defaultDeny: true
+      egress:
+        - toApp: api
+          ports: [http]
+        - toApp: cache
+          ports: [redis]
+        - toApp: database
+          ports: [postgresql]
+
+    autoscaling:
+      type: KEDA
+      minReplicas: 2
+      maxReplicas: 25
+      pollingInterval: 30
+      cooldownPeriod: 300
+      triggers:
+        - type: rabbitmq
+          metadata:
+            queue: jobs
+            mode: QueueLength
+            value: "30"
+        - type: cpu
+          metadata:
+            type: Utilization
+            value: "70"
+
+    monitoring:
+      podMonitors:
+        scrape:
+          podMetricsEndpoints:
+            - port: metrics
+              path: /stats
+
+  migration:
+    image: ghcr.io/example/migration:staging-1.0.0
+    command: ["/app/migrate"]
+    args: ["up"]
+
+    resources:
+      requests:
+        cpu: 250m
+        memory: 384Mi
+      limits:
+        cpu: 750m
+        memory: 768Mi
+
+    backoffLimit: 3
+    ttlSecondsAfterFinished: 86400
+    activeDeadlineSeconds: 3600
+
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      fsGroup: 1000
+
+    networkPolicy:
+      defaultDeny: true
+      egress:
+        - toApp: database
+          ports: [postgresql]

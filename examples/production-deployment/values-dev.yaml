@@ -1,0 +1,198 @@
+# Development overlay for production-deployment patterns
+# Merges on top of values-base.yaml
+# Key differences: 1 replica, debug logging, disabled/relaxed PDB, open network policy,
+# smaller HPA bounds, no rollout guarantees (dev-friendly)
+
+global:
+  labels:
+    environment: development
+
+apps:
+  web:
+    replicas: 1
+    image: ghcr.io/example/web:dev-latest
+
+    env:
+      LOG_LEVEL: debug
+      APP_MODE: development
+      DEBUG: "true"
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+    # PDB disabled in dev for rapid iteration
+    disruptionBudget: null
+
+    # Open network policy for debugging
+    networkPolicy:
+      defaultDeny: false
+
+    # Smaller HPA bounds for dev
+    autoscaling:
+      type: HPA
+      minReplicas: 1
+      maxReplicas: 5
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 80
+
+    monitoring:
+      metrics:
+        port: metrics
+        path: /metrics
+        interval: 60s
+
+  api:
+    replicas: 1
+    image: ghcr.io/example/api:dev-latest
+
+    env:
+      LOG_LEVEL: debug
+      APP_MODE: development
+
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+
+    disruptionBudget: null
+
+    networkPolicy:
+      defaultDeny: false
+
+    autoscaling:
+      type: HPA
+      minReplicas: 1
+      maxReplicas: 5
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 80
+
+    monitoring:
+      metrics:
+        port: metrics
+        path: /metrics
+        interval: 60s
+
+  database:
+    replicas: 1
+    image: ghcr.io/example/postgres:16
+
+    env:
+      POSTGRES_DB: development
+      LOG_LEVEL: debug
+
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+
+    disruptionBudget: null
+
+    volumeClaimTemplates:
+      data:
+        size: 10Gi
+
+  cache:
+    image: ghcr.io/example/redis:7-alpine
+
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 250m
+        memory: 512Mi
+
+    updateStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxUnavailable: 1
+
+    networkPolicy:
+      defaultDeny: false
+
+  worker:
+    replicas: 1
+    image: ghcr.io/example/worker:dev-latest
+
+    env:
+      LOG_LEVEL: debug
+      QUEUE_CONCURRENCY: "2"
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+
+    disruptionBudget: null
+
+    networkPolicy:
+      defaultDeny: false
+
+    autoscaling:
+      type: KEDA
+      minReplicas: 1
+      maxReplicas: 10
+      pollingInterval: 60
+      cooldownPeriod: 600
+      triggers:
+        - type: rabbitmq
+          metadata:
+            queue: jobs
+            mode: QueueLength
+            value: "10"
+
+    monitoring:
+      podMonitors:
+        scrape:
+          podMetricsEndpoints:
+            - port: metrics
+              path: /stats
+
+  migration:
+    image: ghcr.io/example/migration:dev-latest
+    command: ["/app/migrate"]
+    args: ["up"]
+
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+    backoffLimit: 3
+    ttlSecondsAfterFinished: 86400
+    activeDeadlineSeconds: 1800
+
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      fsGroup: 1000
+
+    networkPolicy:
+      defaultDeny: false
