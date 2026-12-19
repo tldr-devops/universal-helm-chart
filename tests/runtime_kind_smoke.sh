@@ -15,6 +15,60 @@ REMOTE_DIR=""
 RELEASE_NAME=""
 NAMESPACE=""
 
+stage_file() {
+  local source="$1" destination="$2"
+  docker exec -i "${DIND_CONTAINER_ID}" tee -- "${destination}" <"${source}" >/dev/null
+}
+
+stage_files() {
+  local source destination
+  for source in "$@"; do
+    destination="${REMOTE_DIR}/$(basename -- "${source}")"
+    stage_file "${source}" "${destination}"
+  done
+}
+
+create_remote_dir() {
+  if ! docker exec "${DIND_CONTAINER_ID}" mkdir "${REMOTE_DIR}"; then
+    return 1
+  fi
+  REMOTE_DIR_CREATED=true
+}
+
+if [[ "${RUNTIME_KIND_SMOKE_STAGE_SELF_TEST:-}" == true ]]; then
+  tmp="$(mktemp -d)"
+  trap 'rm -rf -- "${tmp}"' EXIT
+  REMOTE_DIR="${tmp}/remote"
+  DIND_CONTAINER_ID='fake-container'
+  printf '\000\377binary\n' >"${tmp}/payload"
+  mkdir -- "${REMOTE_DIR}"
+  docker() {
+    [[ "$1" == exec ]] || return 90
+    shift
+    if [[ "$1" == -i ]]; then shift; fi
+    [[ "$1" == fake-container ]] || return 90
+    shift
+    if [[ "$1" == mkdir ]]; then shift; command mkdir -- "$@"; return; fi
+    if [[ "$1" == tee && "$2" == -- ]]; then
+      shift 2
+      command tee -- "$@"
+    else
+      return 91
+    fi
+  }
+  if create_remote_dir 2>/dev/null; then exit 92; fi
+  # The failed mkdir must not claim ownership of a pre-existing directory.
+  [[ "${REMOTE_DIR_CREATED}" == false ]] || exit 92
+  rmdir -- "${REMOTE_DIR}"
+  create_remote_dir
+  stage_file "${tmp}/payload" "${REMOTE_DIR}/payload"
+  cmp -s "${tmp}/payload" "${REMOTE_DIR}/payload" || exit 93
+  docker() { return 94; }
+  stage_file "${tmp}/payload" "${REMOTE_DIR}/payload" 2>/dev/null && exit 95
+  printf '[runtime-kind-smoke-stage-regression] conflict and write failure PASS\n'
+  exit 0
+fi
+
 on_error() {
   local status="$?"
   local line="$1"
@@ -183,13 +237,9 @@ if [[ ! "${EXPECTED_IMAGE}" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
 fi
 
 printf '[runtime-kind-smoke] stage package, fixture, overlays, and Helm in DinD\n'
-REMOTE_DIR_CREATED=true
-docker exec "${DIND_CONTAINER_ID}" mkdir -p "${REMOTE_DIR}"
-docker cp "${HELM_BIN}" "${DIND_CONTAINER_ID}:${REMOTE_DIR}/helm"
-docker cp "${CHART_PACKAGE}" "${DIND_CONTAINER_ID}:${REMOTE_DIR}/chart.tgz"
-docker cp "${EXAMPLE_VALUES}" "${DIND_CONTAINER_ID}:${REMOTE_DIR}/values.yaml"
-docker cp "${LOCAL_TMP}/replicas-one.yaml" "${DIND_CONTAINER_ID}:${REMOTE_DIR}/replicas-one.yaml"
-docker cp "${LOCAL_TMP}/replicas-two.yaml" "${DIND_CONTAINER_ID}:${REMOTE_DIR}/replicas-two.yaml"
+create_remote_dir
+stage_files "${HELM_BIN}" "${CHART_PACKAGE}" "${EXAMPLE_VALUES}" \
+  "${LOCAL_TMP}/replicas-one.yaml" "${LOCAL_TMP}/replicas-two.yaml"
 docker exec "${DIND_CONTAINER_ID}" chmod 0755 "${REMOTE_DIR}/helm"
 
 local_chart_sha="$(sha256sum "${CHART_PACKAGE}" | cut -d ' ' -f 1)"
