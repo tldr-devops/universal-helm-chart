@@ -42,14 +42,12 @@ apps:
         labelSelector:
           matchLabels:
             app.kubernetes.io/name: checkout
-            app.kubernetes.io/instance: demo
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
         whenUnsatisfiable: ScheduleAnyway
         labelSelector:
           matchLabels:
             app.kubernetes.io/name: checkout
-            app.kubernetes.io/instance: "{{ .Release.Name }}"
 
     # A preference only: the scheduler may co-locate replicas when needed.
     affinity:
@@ -62,9 +60,6 @@ apps:
                   - key: app.kubernetes.io/name
                     operator: In
                     values: [checkout]
-                  - key: app.kubernetes.io/instance
-                    operator: In
-                    values: [demo]
               topologyKey: kubernetes.io/hostname
 
     disruptionBudget:

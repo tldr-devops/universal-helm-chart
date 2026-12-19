@@ -111,6 +111,7 @@ The schema defines IDE types for established common app keys in `values.schema.j
 | `mounts` | `object` | Named mount map (see **Mount definition** below) |
 | `resources` | `object` | Container resources (`limits`, `requests`) |
 | `securityContext` | `object` | **Pod-level** securityContext (merged with `global.securityContext`) |
+| `containerSecurityContext` | `object` | App-level container defaults, between global defaults and `containers.<name>.securityContext` |
 | `probes` | `object` | `{liveness,readiness,startup}` probe objects |
 | `lifecycle` | `object` | Container lifecycle hooks (`postStart`, `preStop`) |
 | `containers` | `object` | **Explicit** multi-container map (mutually exclusive with implicit `image`/`ports`/etc.) |

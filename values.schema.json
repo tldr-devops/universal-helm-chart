@@ -68,6 +68,7 @@
         "envFrom": {"type": "array", "description": "List of envFrom sources: {config:{ref|name}}, {secret:{ref|name}}, or native configMapRef/secretRef entries. Read at app/container level only."},
         "mounts": {"type": "object", "description": "Named mount map: mountName -> {path, readOnly?, subPath?, subPathExpr?, exactly one source among pvc/config/secret/emptyDir/volume/raw}. Path must be absolute."},
         "resources": {"type": "object", "description": "Container resource limits/requests (deep-merged with global.resources)."},
+        "containerSecurityContext": {"type": "object", "description": "App-level container security defaults, between global.containerSecurityContext and containers.<name>.securityContext; does not affect Pod securityContext."},
         "securityContext": {"type": "object", "description": "Pod-level securityContext (deep-merged with global.securityContext)."},
         "probes": {"type": "object", "description": "Probe definitions: {liveness, readiness, startup}. Each is a native Kubernetes probe object."},
         "lifecycle": {"type": "object", "description": "Container lifecycle hooks ({postStart, preStop})."},

@@ -13,8 +13,8 @@ expect:
       spec.template.spec.volumes.0.emptyDir: {}
       spec.template.spec.volumes.1.name: tmp
       spec.template.spec.volumes.1.emptyDir: {}
-      spec.template.spec.containers.0.securityContext.runAsNonRoot: true
-      spec.template.spec.containers.0.securityContext.runAsUser: 10001
+      spec.template.spec.securityContext.runAsNonRoot: true
+      spec.template.spec.securityContext.runAsUser: 10001
       spec.template.spec.containers.0.securityContext.readOnlyRootFilesystem: true
       spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation: false
       spec.template.spec.containers.0.securityContext.capabilities.drop.0: ALL

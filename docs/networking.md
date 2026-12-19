@@ -144,8 +144,13 @@ apps:
                   port: http
 ```
 
-`TCPRoute`/`UDPRoute`/`TLSRoute` are `gateway.networking.k8s.io/v1alpha2` and
-require the experimental/alpha Gateway API channel. `hostnames` is invalid on
+All five Route kinds render as `gateway.networking.k8s.io/v1`. TCPRoute,
+UDPRoute, and TLSRoute CRDs must nevertheless be included in the appropriate
+experimental bundle for the chosen Gateway API release; the served GVK version
+does not identify the CRD installation channel. A cluster with only
+`v1alpha2`-served CRDs is incompatible: upgrade the external CRDs and controller
+before enabling these route kinds. Controller implementation support is
+external and is not established by rendering. `hostnames` is invalid on
 TCP/UDP routes.
 
 ### Cross-namespace backendRefs

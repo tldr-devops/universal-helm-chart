@@ -10,13 +10,16 @@ Returns YAML of the pod spec (containers, scheduling, security, networking).
 
 {{- /* --- containers --- */ -}}
 {{- $containers := list }}
+{{- $appContainerSC := get $cfg "containerSecurityContext" | default dict -}}
 {{- if hasKey $cfg "containers" }}
 {{- range $cn, $cc := (get $cfg "containers") }}
-{{- $containers = append $containers (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $cn "cfg" $cc "isInit" false "mounts" (get $cc "mounts")))) }}
+{{- $containers = append $containers (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $cn "cfg" $cc "appContainerSecurityContext" $appContainerSC "isInit" false "mounts" (get $cc "mounts")))) }}
 {{- end }}
 {{- else }}
 {{- /* implicit main container named after the app */}}
-{{- $containers = append $containers (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $ctx.appKey "cfg" $cfg "isInit" false "mounts" (get $cfg "mounts")))) }}
+{{- $implicitCfg := mustDeepCopy $cfg -}}
+{{- $_ := unset $implicitCfg "securityContext" -}}
+{{- $containers = append $containers (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $ctx.appKey "cfg" $implicitCfg "appContainerSecurityContext" $appContainerSC "isInit" false "mounts" (get $cfg "mounts")))) }}
 {{- end }}
 containers:
   {{- toYaml $containers | nindent 2 }}
@@ -25,7 +28,7 @@ containers:
 {{- with (get $cfg "initContainers") }}
 {{- $inits := list }}
 {{- range $cn, $cc := . }}
-{{- $inits = append $inits (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $cn "cfg" $cc "isInit" true "mounts" (get $cc "mounts")))) }}
+{{- $inits = append $inits (fromYaml (include "uchart.container" (dict "root" $ctx.root "appKey" $ctx.appKey "name" $cn "cfg" $cc "appContainerSecurityContext" $appContainerSC "isInit" true "mounts" (get $cc "mounts")))) }}
 {{- end }}
 initContainers:
   {{- toYaml $inits | nindent 2 }}

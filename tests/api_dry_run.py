@@ -1716,17 +1716,102 @@ def self_test_mature_release_selection() -> None:
             lambda: release_asset(cert_repo, bad_digest, "cert-manager.crds.yaml"),
         )
 
-    try:
-        with patch.object(sys, "argv", [__file__, "--mature-releases", "--dind-container", "synthetic"]):
-            with contextlib.redirect_stderr(io.StringIO()):
-                main()
-    except SystemExit as exc:
-        if exc.code != 2:
-            fail("mature-release regression did not reject the override in CI mode")
-    else:
-        fail("mature-release regression allowed the local fallback in CI mode")
+    # Exercise raw_file's independent Git-blob SHA-1 contract with mocked
+    # metadata and HTTPS bytes. This uses the real read_https validation path
+    # while making no network request.
+    raw_path = ESO_CRD_FILE
+    raw_tag = "helm-chart-2.15.0"
+    raw_payload = b""
+    raw_url = f"https://raw.githubusercontent.com/{eso_repo}/{raw_tag}/{raw_path}"
+    # Canonical Git empty-blob SHA-1 vector, pinned independently of raw_file's formula.
+    blob_sha = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    raw_metadata = {"type": "file", "path": raw_path, "sha": blob_sha, "download_url": raw_url}
 
-    print("[mature-release-regression] eight-source bounded metadata, newest mature fallback, age, identity, digest and latest-default guards PASS (synthetic metadata only)")
+    class MockHttpsResponse:
+        def __init__(self, final_url: str, body: bytes) -> None:
+            self.final_url = final_url
+            self.body = body
+
+        def __enter__(self) -> "MockHttpsResponse":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def geturl(self) -> str:
+            return self.final_url
+
+        def read(self, _limit: int) -> bytes:
+            return self.body
+
+    with patch.object(module, "read_https", return_value=raw_payload) as mocked_read:
+        actual_payload, raw_digest = raw_file(eso_repo, raw_tag, raw_path, raw_metadata)
+        mocked_read.assert_called_once_with(
+            raw_url,
+            allowed_hosts={"raw.githubusercontent.com"},
+            expected_final_path=f"/{eso_repo}/{raw_tag}/{raw_path}",
+        )
+    if actual_payload != raw_payload or raw_digest != hashlib.sha256(raw_payload).hexdigest():
+        fail("mature-release regression did not accept matching Git blob identity")
+
+    mismatched_metadata = {**raw_metadata, "sha": "0" * 40}
+    try:
+        with patch.object(module, "read_https", return_value=raw_payload):
+            raw_file(eso_repo, raw_tag, raw_path, mismatched_metadata)
+    except GateError as exc:
+        if str(exc) != f"Git blob SHA-1 mismatch for {eso_repo}@{raw_tag}:{raw_path}":
+            fail("mature-release regression returned an unexpected raw blob mismatch category")
+    else:
+        fail("mature-release regression accepted raw bytes with a mismatched Git blob ID")
+
+    for bad_url, description in (
+        (f"https://raw.example.com/{eso_repo}/{raw_tag}/{raw_path}", "invalid raw host"),
+        (f"https://raw.githubusercontent.com/{eso_repo}/{raw_tag}/unexpected.yaml", "invalid raw path"),
+    ):
+        invalid_metadata = {**raw_metadata, "download_url": bad_url}
+        with patch.object(module, "open_https_request") as opened:
+            try:
+                raw_file(eso_repo, raw_tag, raw_path, invalid_metadata)
+            except GateError as exc:
+                if str(exc) != f"unexpected GitHub source metadata for {eso_repo}@{raw_tag}:{raw_path}":
+                    fail(f"{description} returned an unexpected sanitized GateError")
+            else:
+                fail(f"{description} was accepted")
+            opened.assert_not_called()
+
+    # CLI mode acceptance and consistent propagation, without Docker/network.
+    from unittest.mock import Mock
+
+    for mode_args in (
+        ["--prepare-json"],
+        ["--preflight-only"],
+        ["--dind-container", "synthetic"],
+    ):
+        prepared = Mock(return_value=([], b"", []))
+        with (
+            patch.object(sys, "argv", [__file__, "--mature-releases", *mode_args]),
+            patch.object(module, "prepare_inputs", prepared),
+            patch.object(module, "verify_cluster"),
+            patch.object(module, "apply_bundle"),
+            patch.object(module, "server_dry_run"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            if main() != 0:
+                fail(f"mature-release regression rejected CLI mode {mode_args}")
+        if prepared.call_args.args != (True,):
+            fail(f"mature-release option was not propagated in mode {mode_args}")
+
+    default_prepare = Mock(return_value=([], b"", []))
+    with (
+        patch.object(sys, "argv", [__file__, "--preflight-only"]),
+        patch.object(module, "prepare_inputs", default_prepare),
+        contextlib.redirect_stdout(io.StringIO()),
+    ):
+        if main() != 0 or default_prepare.call_args.args != (False,):
+            fail("mature-release regression changed the default latest preflight path")
+
+    print("[mature-release-regression] CLI modes, eight-source bounded metadata, newest mature fallback, age, identity, asset digest, raw Git blob ID and latest-default guards PASS (synthetic metadata only)")
 
 
 def main() -> int:
@@ -1770,8 +1855,6 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if args.mature_releases and not args.prepare_json:
-        parser.error("--mature-releases is local envtest-only and requires --prepare-json")
     if args.self_test_auth:
         if args.preflight_only or args.dind_container or args.self_test_dry_run_diagnostic or args.prepare_json:
             parser.error("--self-test-auth cannot be combined with other modes")
@@ -1814,7 +1897,7 @@ def main() -> int:
     try:
         if not args.preflight_only:
             verify_cluster(args.dind_container, args.kubeconfig)
-        all_crds, crd_manifest, fixtures = prepare_inputs()
+        all_crds, crd_manifest, fixtures = prepare_inputs(args.mature_releases)
         if args.preflight_only:
             print("[preflight] complete; no Docker, kubeconfig, cluster, namespace, or API calls were used")
             return 0

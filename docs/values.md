@@ -21,12 +21,13 @@ Chart defaults from [`values.yaml`](../values.yaml) are overridden by each `-f` 
 So an overlay file that sets `global.tolerations`, an app's `command`/`args`/`envFrom`, `imagePullSecrets`, `extraObjects`, or `patches` must repeat the *complete* intended list. If you only pass the delta, the earlier entries are gone — by design, not by accident. (Map-typed APIs such as `env:` avoid this: override one key, keep the rest.)
 
 ```yaml
-# base.yaml
 global:
   env: {LOG_LEVEL: info, TZ: UTC}
   tolerations:
     - {key: dedicated, value: api, effect: NoSchedule}
+```
 
+```yaml
 # overlay.yaml — env merges per-key; the tolerations list REPLACES base.yaml's
 apps:
   api:
@@ -66,7 +67,9 @@ apps:
           parentRefs: [{name: public-gateway, namespace: gateway-system, sectionName: https}]
           hostnames: [web.example.com]
           port: http
+```
 
+```yaml
 # values-dev.yaml — development overlay
 global:
   labels:
@@ -86,7 +89,9 @@ apps:
       http:
         public:
           hostnames: [web.dev.example.com]  # list REPLACES base
+```
 
+```yaml
 # values-staging.yaml — staging overlay
 global:
   labels:
@@ -100,7 +105,9 @@ apps:
         public:
           parentRefs: [{name: staging-gateway, namespace: gateway-system, sectionName: https}]
           hostnames: [web.staging.example.com]
+```
 
+```yaml
 # values-prod.yaml — production overlay
 global:
   labels:
@@ -157,7 +164,7 @@ This layer is *per-field*, not one uniform deep-merge:
 | Field | `global` → app/container behaviour |
 |---|---|
 | `env` | Map deep-merged per key; app/container wins per key. |
-| `resources`, container `securityContext`, pod `securityContext`, `nodeSelector`, `labels`/`annotations` | Map deep-merged (`mergeOverwrite` in the helpers). |
+| `resources`, container `securityContext`, pod `securityContext`, `nodeSelector`, `labels`/`annotations` | Map deep-merged (`mergeOverwrite` in the helpers). Container security precedence is global → app `containerSecurityContext` → explicit container `securityContext`; app `securityContext` remains Pod-level. |
 | `tolerations`, `topologySpreadConstraints`, `imagePullSecrets`, `affinity` | App value **replaces** the `global` value when set on the app (list-replace / whole-value semantics in `templates/_podspec.tpl`). |
 | `envFrom` | Read at app/container level only in the current templates. `global.envFrom` exists in [`values.yaml`](../values.yaml) and the schema, but no helper consumes it today — do not rely on it reaching containers; set `envFrom` on the app/container (and remember it is a list: Layer-1 replacement applies). |
 | `overrides.{metadata,workload,pod}` | Deep-merged into the generated object at the named location. |
@@ -180,7 +187,7 @@ A consequence worth remembering on upgrade: dropping a key from a named map (e.g
 | `envFrom` | list | `[]` | Declared for symmetry with `env`, but **not consumed by the current templates** (see merge Layer 2 above) — set `envFrom` per app/container instead |
 | `resources` | map | `{}` | Default container resources (deep-merged) |
 | `securityContext` | map | `{}` | Pod-level securityContext defaults |
-| `containerSecurityContext` | map | hardened | Container securityContext defaults (`allowPrivilegeEscalation:false`, drop ALL) |
+| `containerSecurityContext` | map | `{}` | Container security defaults (global → app → explicit container); does not apply to Pod securityContext |
 | `nodeSelector`, `tolerations`, `affinity`, `topologySpreadConstraints` | | `{}`/`[]` | Scheduling defaults: `nodeSelector` deep-merges; `tolerations`, `topologySpreadConstraints`, and `affinity` are replaced wholesale by an app-level value when set (Layer 2) |
 | `priorityClassName`, `runtimeClassName` | string | `""` | |
 | `terminationGracePeriodSeconds` | number | 30 | |
@@ -191,7 +198,7 @@ A consequence worth remembering on upgrade: dropping a key from a named map (e.g
 
 `type`: `Deployment` (default) | `StatefulSet` | `DaemonSet` | `Job` | `CronJob` | `Pod`.
 
-Common keys: `image` (string or `{repository,tag,digest,pullPolicy}`), `command`, `args`, `workingDir`, `ports`, `env`, `envFrom`, `mounts`, `resources`, `securityContext`, `probes.{liveness,readiness,startup}`, `lifecycle`, plus PodSpec fields directly on the app (`serviceAccountName`, `automountServiceAccountToken`, `nodeSelector`, `tolerations`, `affinity`, `topologySpreadConstraints`, `priorityClassName`, `runtimeClassName`, `schedulerName`, `terminationGracePeriodSeconds`, `dnsPolicy`, `dnsConfig`, `hostAliases`, `hostNetwork/hostPID/hostIPC`, `enableServiceLinks`, `restartPolicy`, `securityContext` = pod-level).
+Common keys: `image` (string or `{repository,tag,digest,pullPolicy}`), `command`, `args`, `workingDir`, `ports`, `env`, `envFrom`, `mounts`, `resources`, `containerSecurityContext`, `probes.{liveness,readiness,startup}`, `lifecycle`, plus PodSpec fields directly on the app (`serviceAccountName`, `automountServiceAccountToken`, `nodeSelector`, `tolerations`, `affinity`, `topologySpreadConstraints`, `priorityClassName`, `runtimeClassName`, `schedulerName`, `terminationGracePeriodSeconds`, `dnsPolicy`, `dnsConfig`, `hostAliases`, `hostNetwork/hostPID/hostIPC`, `enableServiceLinks`, `restartPolicy`, `securityContext` = pod-level). Set per-container overrides at `containers.<name>.securityContext`.
 
 Kind-specific: `replicas`, `strategy`, `minReadySeconds`, `revisionHistoryLimit`, `progressDeadlineSeconds` (Deployment); `serviceName`, `podManagementPolicy`, `updateStrategy`, `volumeClaimTemplates` (StatefulSet); `updateStrategy` (DaemonSet); `backoffLimit`, `completions`, `parallelism`, `ttlSecondsAfterFinished`, `activeDeadlineSeconds`, `completionMode`, `suspend`, `manualSelector` (Job/CronJob job spec); `schedule`, `timeZone`, `concurrencyPolicy`, `startingDeadlineSeconds`, `successfulJobsHistoryLimit`, `failedJobsHistoryLimit` (CronJob); `restartPolicy` (Pod/Job).
 
@@ -210,9 +217,9 @@ Related sub-maps: `containers`, `initContainers`, `volumes`, `services`, `config
 
 ## Gateway API `routes` (opt-in)
 
-Adding any key under `routes.{http,grpc,tcp,udp,tls}` renders exactly those Route kinds (`HTTPRoute`/`GRPCRoute` at `gateway.networking.k8s.io/v1`; `TCPRoute`/`UDPRoute`/`TLSRoute` at `v1alpha2`) — see [`resources.md`](resources.md) §2 for the full inventory. There is no enable flag and, critically, **the chart never creates a `Gateway`, `GatewayClass`, or the Gateway API CRDs**. Opting in means your platform already provides:
+Adding any key under `routes.{http,grpc,tcp,udp,tls}` renders exactly those Route kinds at `gateway.networking.k8s.io/v1` — see [`resources.md`](resources.md) §2 for the full inventory. There is no enable flag and, critically, **the chart never creates a `Gateway`, `GatewayClass`, or the Gateway API CRDs**. Opting in means your platform already provides:
 
-1. the Gateway API CRDs for every kind you use (the `v1alpha2` kinds require the experimental/alpha channel) and a Gateway controller;
+1. CRDs serving `gateway.networking.k8s.io/v1` for every kind you use. TCPRoute, UDPRoute, and TLSRoute CRDs must still be included in the appropriate experimental bundle for the chosen Gateway API release; served GVK version and CRD installation channel are distinct. Clusters whose CRDs serve only `v1alpha2` are incompatible, so upgrade the external CRDs and controller before enabling those kinds. Controller implementation support is external;
 2. a `GatewayClass` and a `Gateway` object, with listeners whose names match the `parentRefs[].sectionName` values you reference.
 
 Set `parentRefs` explicitly on every route: it is **required and non-empty**, each entry needs a literal `name` (plus `namespace`/`sectionName`/`kind`/`group`/`port` as your Gateway layout requires), and omitting it — including for same-namespace default attachment — fails rendering. Rendering still cannot prove the named Gateway exists in the cluster (Helm has no cluster to ask): confirm in the cluster (`kubectl describe httproute …`, status `Accepted` conditions) that the parent Gateway and listeners exist and the route was programmed; a route pointing at a missing Gateway renders but is never accepted. Cross-namespace parents/backends are whatever your controller's policy allows — check its status/reason output rather than assuming.

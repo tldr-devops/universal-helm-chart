@@ -27,7 +27,7 @@ readiness or availability.
 |---|---|---|---|
 | Resource requests/limits | `apps.<app>.resources` | container `resources` | required in base |
 | PodDisruptionBudget | `apps.<app>.disruptionBudget` | `PodDisruptionBudget` | Selected workloads only: web, api, worker; none for database/cache |
-| Container security context | `global.containerSecurityContext` / `apps.<app>.securityContext` | container `securityContext` | `allowPrivilegeEscalation: false`, `drop: [ALL]`, `readOnlyRootFilesystem: true`, `runAsNonRoot: true`, `seccompProfile: RuntimeDefault` |
+| Container security context | `global.containerSecurityContext` / `apps.<app>.containerSecurityContext` | container `securityContext` | `allowPrivilegeEscalation: false`, `drop: [ALL]`, `readOnlyRootFilesystem: true`, `runAsNonRoot: true`, `seccompProfile: RuntimeDefault` |
 | Monitoring | `apps.<app>.monitoring` | `ServiceMonitor` / `PodMonitor` / `PrometheusRule` | configured for web/api/worker; no database/cache monitor, PostgreSQL exporter, or database PodMonitor |
 | HPA | `apps.<app>.autoscaling: {type: HPA}` | `HorizontalPodAutoscaler` | minReplicas 3, maxReplicas 15/20 |
 
@@ -232,7 +232,7 @@ Security defaults and hardening options. No plaintext secret generation anywhere
 
 ### Container security context defaults
 
-`global.containerSecurityContext` is hardened by default and merged per-container (container-level wins):
+Container security defaults merge in this order: `global.containerSecurityContext` → `apps.<app>.containerSecurityContext` → `apps.<app>.containers.<name>.securityContext` (last wins). `apps.<app>.securityContext` is Pod-level and is not inherited by containers:
 
 ```yaml
 global:
@@ -247,9 +247,10 @@ global:
       type: RuntimeDefault
 ```
 
-The migration Job overrides with `runAsUser: 1000` / `fsGroup: 1000` (app-level `securityContext` merges
-last). `readOnlyRootFilesystem` and `runAsNonRoot` are **options, not forced** — unsetting them in an overlay
+The migration Job sets `runAsUser: 1000` and `fsGroup: 1000` in its Pod-level `securityContext`; `fsGroup` is not a container field. `readOnlyRootFilesystem` and `runAsNonRoot` are **options, not forced** — unsetting them in an overlay
 removes them from that container.
+
+Scheduling selectors in these examples use `app.kubernetes.io/name` without release identity, so they intentionally select matching app Pods across Helm releases. Values files are YAML input and do not evaluate Helm template expressions.
 
 ### NetworkPolicy
 

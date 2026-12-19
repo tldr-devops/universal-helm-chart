@@ -8,9 +8,9 @@ apps:
     securityContext:
       runAsNonRoot: true
       runAsUser: 10001
-      readOnlyRootFilesystem: true
     containerSecurityContext:
       allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
       capabilities:
         drop: [ALL]
     serviceAccount:

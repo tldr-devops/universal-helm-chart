@@ -4,3 +4,4 @@ tests/.out/
 /verification-evidence.yaml
 /tests/__pycache__/
 /tests/envtest/__pycache__/
+/tools/__pycache__/

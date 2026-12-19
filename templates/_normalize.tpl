@@ -200,10 +200,10 @@ Mounts/volumeMounts are injected by the caller (phase 2).
 {{- if $efYaml -}}{{- $_ := set $out "envFrom" (fromYamlArray $efYaml) -}}{{- end -}}
 {{- end -}}
 
-{{- /* resources & securityContext: global <- container level */ -}}
+{{- /* resources & securityContext: global <- app container defaults <- container */ -}}
 {{- $res := mergeOverwrite (mustDeepCopy ($g.resources | default dict)) (get $cfg "resources" | default dict) -}}
 {{- if $res -}}{{- $_ := set $out "resources" $res -}}{{- end -}}
-{{- $sc := mergeOverwrite (mustDeepCopy ($g.containerSecurityContext | default dict)) (get $cfg "securityContext" | default dict) -}}
+{{- $sc := mergeOverwrite (mustDeepCopy ($g.containerSecurityContext | default dict)) (get $ctx "appContainerSecurityContext" | default dict) (get $cfg "securityContext" | default dict) -}}
 {{- if $sc -}}{{- $_ := set $out "securityContext" $sc -}}{{- end -}}
 
 {{- /* probes */ -}}

@@ -212,7 +212,7 @@ jobs:
         env:
           DIND_CONTAINER_ID: ${{ job.services.dind.id }}
           API_DRY_RUN_GITHUB_TOKEN: ${{ github.token }}
-        run: python tests/api_dry_run.py --dind-container "${DIND_CONTAINER_ID}"
+        run: python tests/api_dry_run.py --dind-container "${DIND_CONTAINER_ID}" --mature-releases
 
       - name: Runtime Deployment lifecycle smoke in isolated kind
         env:

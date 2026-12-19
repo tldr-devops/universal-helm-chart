@@ -2,6 +2,7 @@ expect:
   - kind: HTTPRoute
     name: demo-api-public
     fields:
+      apiVersion: gateway.networking.k8s.io/v1
       spec.parentRefs.0.name: public
       spec.parentRefs.0.namespace: gateway-system
       spec.parentRefs.0.sectionName: https
@@ -12,6 +13,7 @@ expect:
   - kind: HTTPRoute
     name: demo-api-internal
     fields:
+      apiVersion: gateway.networking.k8s.io/v1
       spec.rules.0.matches.0.path.type: PathPrefix
       spec.rules.0.filters.0.type: RequestHeaderModifier
       spec.rules.0.backendRefs.0.name: demo-api
@@ -21,6 +23,7 @@ expect:
   - kind: GRPCRoute
     name: demo-api-grpc-gw
     fields:
+      apiVersion: gateway.networking.k8s.io/v1
       spec.parentRefs.0.name: public
       spec.parentRefs.0.namespace: gateway-system
       spec.parentRefs.0.sectionName: grpc
@@ -35,18 +38,21 @@ expect:
   - kind: TCPRoute
     name: demo-api-database
     fields:
+      apiVersion: gateway.networking.k8s.io/v1
       spec.rules.0.backendRefs.0.name: demo-db-svc
       spec.rules.0.backendRefs.0.port: 5432
 
   - kind: UDPRoute
     name: demo-api-syslog
     fields:
+      apiVersion: gateway.networking.k8s.io/v1
       spec.rules.0.backendRefs.0.name: external-collector
       spec.rules.0.backendRefs.0.port: 514
 
   - kind: TLSRoute
     name: demo-api-passthrough
     fields:
+      apiVersion: gateway.networking.k8s.io/v1
       spec.hostnames.0: tls.example.com
       spec.rules.0.backendRefs.0.name: demo-api
       spec.rules.0.backendRefs.0.port: 80

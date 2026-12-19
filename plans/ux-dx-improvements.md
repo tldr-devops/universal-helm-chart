@@ -42,20 +42,27 @@ out or modified in the repo. No commit or push was made.
 - Diagnostic self-test `python3 tests/api_dry_run.py --self-test-dry-run-diagnostic`
   → PASS (exit 0).
 - Live cluster tests: NOT run at baseline; live install/upgrade was not executed.
-- Full `api_dry_run.py --preflight-only`: BLOCKED by the cert-manager release-age
-  guard (`MIN_RELEASE_AGE = timedelta(hours=24)`). Observed exit 1:
-  `latest stable release cert-manager/cert-manager@v1.22.0 is less than 24 hours
-  old; refusing it`. The guard, not a code defect, prevented preflight.
+- The baseline preflight did not complete; this is historical baseline context,
+  not a current release-age blocker. The latest mature-release envtest run below
+  completed successfully with the explicitly recorded source selections.
 
-### Current integrated progress — 2026-12-18 (uncommitted)
+### Current integrated progress — 2026-12-19 (uncommitted)
 
 - `./tests/run-tests.sh`: **ALL PASSED 86/86** (53 positive, 33 negative).
-- Before the final API-rejection fixes, the latest API run had admitted **46/53**
-  positive fixtures; this is historical evidence for the pre-fix tree, not the
-  current revision. After those fixes, the API rerun could not complete its
-  GitHub release-metadata lookup because the GitHub API quota was exhausted.
-  No post-fix all-positive API result is available; rerun when GitHub API quota
-  is available. Do not mark live/API verification complete from this result.
+- Current local API admission evidence: `./tests/envtest/run.sh --mature-releases`
+  passed all **53/53** positive fixtures using strict server-side apply dry-run.
+  It completed **425 persistence checks**; only **1 setup namespace** and **19
+  required CRDs** were installed. Source selection and SHA/blob integrity checks
+  passed. The exact mature selections were Gateway API experimental `v1.7.0`
+  (mature-fallback), cert-manager `v1.22.0` (latest), External Secrets
+  `helm-chart-2.15.0` (mature-fallback)
+  Sealed Secrets `v0.41.2`, KEDA `v2.21.2`, Prometheus
+  Operator `v0.96.0`, Cilium `v1.20.6`, and Argo CD `v3.6.7`. Current rendered
+  Routes use `gateway.networking.k8s.io/v1` (route-v1 output verified). The
+  rootless Podman (`crun`) run emitted only non-failing warnings: controller-runtime
+  logger setup once and two unknown `idn-hostname` format warnings.
+  This is API-server schema/admission evidence only: no controllers, traffic,
+  target cluster, or runtime workload were exercised.
 - Semantic checker self-test passed; quickstart checkout/package parity and archive
   policy passed;
   NOTES smoke passed all 5 scenarios; exact-GVK prerequisite mocked tests passed.
@@ -64,24 +71,18 @@ out or modified in the repo. No commit or push was made.
 - Docs-check self-test passed; live tree scan covered 26 docs and 157 internal
   links; quickstart invariant passed. Docs-YAML checker self-test passed and parsed
   39 fences with 0 errors; snippet JSON is valid.
-- Latest post-fix envtest/API rerun: blocked during GitHub release-metadata lookup
-  by exhausted GitHub API quota; no post-fix all-positive API admission result was
-  obtained. The pre-fix 46/53 result remains historical only. Schedule a rerun
-  when the GitHub API quota is available; API-server success is not claimed.
 - Auth, dry-run, discovery, archive, and other listed self-tests passed; shell syntax,
   snippet JSON/workflow YAML parsing, and `git diff --check` passed. README is 145
   lines and includes CI badge; release workflow execution was not verified.
-- Envtest/API-server admission on the final revision remains unverified/blocked by
-  GitHub API quota; do not treat the historical pre-fix 46/53 admission result as
-  verification of the fixed tree.
-- Runtime kind smoke was statically/security reviewed; immutable Docker Hub multiarch
-  digests were verified. No local/runtime or GitHub Actions run occurred. OCI package
+- Current local envtest API-server admission completed as recorded above. GitHub
+  CI/runtime smoke on the updated commit has not run; do not
+  claim an external CI run. Runtime kind smoke was not executed. OCI package
   publication/auth was not checked. No commit or push.
 
 ### Not verified
 
-- API-server admission for all positive fixtures, real-cluster behavior, and
-  external GitHub Actions execution remain unverified.
+- Real-cluster behavior and external GitHub Actions execution remain unverified;
+  runtime kind smoke was not executed.
 - OCI publication/authentication and runtime lifecycle behavior remain unverified;
   install lifecycle code is configured but unexecuted and under-2-minute timing is
   not measured. No metrics/performance benchmarks or uninstall behavior are claimed.
@@ -512,8 +513,9 @@ out or modified in the repo. No commit or push was made.
 - **Dependency Wave**: 4
 - **Description**: Strict API validation in CI with envtest for CRD-aware tests
 - **Acceptance**:
-  - [ ] envtest runs with required CRDs and reaches all-positive admission (pre-fix run admitted 46/53 positives; latest post-fix rerun blocked at GitHub release-metadata lookup by API quota; no final-revision admission claim; rerun when quota is available)
-  - [ ] All positive examples pass admission (no current server dry-run evidence; offline gate is not admission)
+  - [x] Local envtest with required CRDs reached all-positive admission: `./tests/envtest/run.sh --mature-releases` passed all 53/53 positive fixtures under strict server-side apply dry-run; 425 persistence checks passed, with 1 setup namespace and 19 required CRDs. Exact selections and scope/limits are recorded in Verification Evidence above.
+  - [x] Rendered route API version is `gateway.networking.k8s.io/v1` in the same local route outputs (local output evidence only; no live Gateway/controller behavior).
+  - [x] All positive examples pass current local API-server admission (53/53; exact command/output summarized above; this does not establish controller/runtime or target-cluster behavior).
   - [x] Strict API gate is configured and statically reviewed; it is not evidence
     of execution on the current integrated revision.
   - [ ] Breaking changes detected
@@ -599,9 +601,10 @@ out or modified in the repo. No commit or push was made.
   technical-writer-middle, qa-engineer-middle, security-engineer-middle.
 - [x] No publish/commit actions in plan
 - [x] Evidence level is qualified per acceptance; latest integrated local result
-  is 86/86 (53 positive, 33 negative). Full API/runtime acceptance remains open; workflow static review is
-  not an external CI run and syntax parsing is not API validation.
-- Current whole-plan checkbox tally: **153 checked / 30 unchecked / 183 total**; acceptance and validation checklist boxes are included.
+  is 86/86 (53 positive, 33 negative), and local envtest admitted all 53 positive
+  fixtures. Runtime acceptance remains open; workflow execution is not an external
+  CI run and no target-cluster or controller behavior is claimed.
+- Current whole-plan checkbox tally: **156 checked / 28 unchecked / 184 total**; acceptance and validation checklist boxes are included.
 - [x] Plan preserved from parent `init.md` context
 
 ---
@@ -614,4 +617,4 @@ out or modified in the repo. No commit or push was made.
 
 ---
 
-*Generated from approved UX-001–043 map in parent context. All 43 items traceable to `init.md` baseline sections. The pre-fix API run admitted 46/53 positives; the final-revision rerun was blocked by GitHub API quota during release-metadata lookup. No post-fix all-positive admission result is available. Rerun when quota is available; API-server success is not claimed.*
+*Generated from approved UX-001–043 map in parent context. All 43 items traceable to `init.md` baseline sections. Local envtest passed strict API-server admission for all 53 positive fixtures with `./tests/envtest/run.sh --mature-releases`; the external GitHub Actions run remains pending, and runtime kind smoke was not executed.*

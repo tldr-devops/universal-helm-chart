@@ -88,7 +88,7 @@ The chart renders custom resources but installs **no CRDs and no operators**. If
 | Kind (apiVersion) | Feature enabled by | Missing-CRD symptom | Platform fix |
 |---|---|---|---|
 | `HTTPRoute`/`GRPCRoute` `gateway.networking.k8s.io/v1` | `apps.*.routes.http/grpc` | `no matches for kind "HTTPRoute" ...` | Install Gateway API CRDs + a Gateway controller |
-| `TCPRoute`/`UDPRoute`/`TLSRoute` `gateway.networking.k8s.io/v1alpha2` | `apps.*.routes.tcp/udp/tls` | `no matches for kind "TCPRoute" ...` | Install Gateway API CRDs (v1alpha2 needs experimental/alpha channel) |
+| `TCPRoute`/`UDPRoute`/`TLSRoute` `gateway.networking.k8s.io/v1` | `apps.*.routes.tcp/udp/tls` | `no matches for kind "TCPRoute" ...` or requested version unavailable | Install the chosen release's appropriate experimental Gateway API CRDs and a supporting controller; upgrade if installed CRDs serve only `v1alpha2` |
 | `ExternalSecret`/`SecretStore` `external-secrets.io/v1` | `apps.*.secrets.*.externalSecret`, root `externalSecrets:` | `no matches for kind "ExternalSecret"` | Install External Secrets operator + CRDs |
 | `ClusterSecretStore` `external-secrets.io/v1` | root `clusterSecretStores:` (+ `global.allowClusterScopedResources: true`) | `no matches for kind "ClusterSecretStore"` | Install ESO CRDs + cluster-scoped opt-in |
 | `SealedSecret` `bitnami.com/v1alpha1` | `apps.*.secrets.*.sealedSecret`, root `sealedSecrets:` | `no matches for kind "SealedSecret"` | Install Sealed Secrets controller + CRD |

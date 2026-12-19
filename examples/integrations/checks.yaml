@@ -4,7 +4,6 @@ expect:
     fields:
       metadata.labels.example.com/managed: "true"
       spec.sidecar: otel
-      spec.sidecar: otel
 
   - kind: CiliumNetworkPolicy
     name: demo-api-lockdown

@@ -26,6 +26,34 @@ def resource_name(obj):
     return ((obj.get("metadata") or {}).get("name"))
 
 
+POD_ONLY_SECURITY_FIELDS = {"fsGroup", "fsGroupChangePolicy", "supplementalGroups", "sysctls"}
+CONTAINER_ONLY_SECURITY_FIELDS = {"allowPrivilegeEscalation", "readOnlyRootFilesystem", "capabilities", "privileged", "procMount"}
+
+
+def selector_values(podspec):
+    """Yield selector values used for scheduling without exposing their content."""
+    constraints = podspec.get("topologySpreadConstraints") or []
+    for constraint in constraints:
+        selector = constraint.get("labelSelector") or {}
+        yield from selector.get("matchLabels", {}).values()
+        for expression in selector.get("matchExpressions") or []:
+            yield from expression.get("values") or []
+
+    affinity = podspec.get("affinity") or {}
+    for group in (affinity.get("podAffinity") or {}, affinity.get("podAntiAffinity") or {}):
+        terms = list(group.get("requiredDuringSchedulingIgnoredDuringExecution") or [])
+        terms += [entry.get("podAffinityTerm") or {} for entry in group.get("preferredDuringSchedulingIgnoredDuringExecution") or []]
+        for term in terms:
+            selector = term.get("labelSelector") or {}
+            yield from selector.get("matchLabels", {}).values()
+            for expression in selector.get("matchExpressions") or []:
+                yield from expression.get("values") or []
+
+
+def has_unexpanded_template(value):
+    return isinstance(value, str) and ("{{" in value or "}}" in value)
+
+
 def check_documents(documents, example):
     docs = [d for d in documents if isinstance(d, dict)]
     workloads = [d for d in docs if d.get("kind") in WORKLOADS and resource_name(d)]
@@ -77,11 +105,20 @@ def check_documents(documents, example):
     for workload in workloads:
         pod = pod_spec(workload)
         podspec = pod.get("spec") or {}
+        pod_security = podspec.get("securityContext") or {}
+        for field in sorted(CONTAINER_ONLY_SECURITY_FIELDS & pod_security.keys()):
+            fail(workload, f"spec.template.spec.securityContext.{field}", "is container-only and cannot be set at Pod level")
+        for value in selector_values(podspec):
+            if has_unexpanded_template(value):
+                fail(workload, "spec.template.spec scheduling selector", "contains an unexpanded template expression")
         declared = {v.get("name") for v in podspec.get("volumes") or [] if isinstance(v, dict)}
         if workload.get("kind") == "StatefulSet":
             declared.update(v.get("metadata", {}).get("name") for v in (workload.get("spec") or {}).get("volumeClaimTemplates") or [] if isinstance(v, dict))
         containers = list(podspec.get("containers") or []) + list(podspec.get("initContainers") or []) + list(podspec.get("ephemeralContainers") or [])
         for ci, container in enumerate(containers):
+            container_security = container.get("securityContext") or {}
+            for field in sorted(POD_ONLY_SECURITY_FIELDS & container_security.keys()):
+                fail(workload, f"spec.template.spec.containers[{ci}].securityContext.{field}", "is Pod-only and cannot be set on a container")
             for mi, mount in enumerate(container.get("volumeMounts") or []):
                 if mount.get("name") not in declared:
                     fail(workload, f"spec.template.spec.containers[{ci}].volumeMounts[{mi}].name", "has no matching PodSpec volume or claim template")
@@ -126,6 +163,27 @@ def self_test():
         errors = check_documents(docs, "self-test")
         if not any(expected in e for e in errors):
             raise SystemExit(f"semantic self-test failed: {label}")
+    # Kubernetes security fields are scoped to either Pod or container securityContext.
+    for field in sorted(CONTAINER_ONLY_SECURITY_FIELDS):
+        invalid = obj("Deployment", "bad-pod-security", {"template": pod({}, [{"name": "app", "image": "x"}])})
+        invalid["spec"]["template"]["spec"]["securityContext"] = {field: {}}
+        if not any("container-only" in e for e in check_documents([invalid], "self-test")):
+            raise SystemExit(f"semantic self-test failed: Pod securityContext accepted {field}")
+    for field in sorted(POD_ONLY_SECURITY_FIELDS):
+        invalid = obj("Deployment", "bad-container-security", {"template": pod({}, [{"name": "app", "image": "x", "securityContext": {field: {}}}])})
+        if not any("Pod-only" in e for e in check_documents([invalid], "self-test")):
+            raise SystemExit(f"semantic self-test failed: container securityContext accepted {field}")
+    selector_cases = []
+    selector_cases.append({"topologySpreadConstraints": [{"labelSelector": {"matchLabels": {"app": "{{ .Release.Name }}"}}}]})
+    expression = {"key": "app", "operator": "In", "values": ["x}}"]}
+    selector_cases.append({"affinity": {"podAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": [{"labelSelector": {"matchExpressions": [expression]}}]}}})
+    term = {"labelSelector": {"matchLabels": {"app": "{{bad"}}}
+    selector_cases.append({"affinity": {"podAntiAffinity": {"preferredDuringSchedulingIgnoredDuringExecution": [{"weight": 1, "podAffinityTerm": term}]}}})
+    for selector in selector_cases:
+        invalid = obj("Deployment", "bad-selector", {"template": pod({}, [{"name": "app", "image": "x"}])})
+        invalid["spec"]["template"]["spec"].update(selector)
+        if not any("unexpanded template expression" in e for e in check_documents([invalid], "self-test")):
+            raise SystemExit("semantic self-test failed: unexpanded scheduling selector accepted")
     # Unmatched literal/external route target must remain permitted.
     external = obj("HTTPRoute", "external", {"rules": [{"backendRefs": [{"name": "outside", "port": 9999}]}]})
     if check_documents([external], "self-test"):
@@ -133,6 +191,10 @@ def self_test():
     # Existing service, valid port; valid matching service and workload; valid volume.
     good_pod = pod({"app": "right"}, [{"name": "app", "image": "x", "resources": {"requests": {"cpu": "100m"}}, "volumeMounts": [{"name": "data", "mountPath": "/data"}]}], [{"name": "data", "emptyDir": {}}])
     good_dep = obj("Deployment", "app", {"template": good_pod})
+    good_pod["spec"]["securityContext"] = {"fsGroup": 1000}
+    good_pod["spec"]["containers"][0]["securityContext"] = {"readOnlyRootFilesystem": True}
+    good_pod["spec"]["topologySpreadConstraints"] = [{"labelSelector": {"matchLabels": {"app.kubernetes.io/name": "app"}, "matchExpressions": [{"key": "app.kubernetes.io/instance", "operator": "In", "values": ["release"]}]}}]
+    good_pod["spec"]["affinity"] = {"podAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": [{"labelSelector": {"matchLabels": {"app.kubernetes.io/name": "app"}}}]}}
     good_hpa = obj("HorizontalPodAutoscaler", "ok", {"scaleTargetRef": {"kind": "Deployment", "name": "app"}, "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization"}}}]})
     good_route = obj("HTTPRoute", "ok-route", {"rules": [{"backendRefs": [{"name": "app", "port": 80}]}]})
     if check_documents([good_dep, svc, good_hpa, good_route], "self-test"):
@@ -144,7 +206,7 @@ def self_test():
     allowed_secret_kinds = [obj(kind, f"allowed-{kind.lower()}", {}) for kind in ("SecretStore", "ExternalSecret", "SealedSecret")]
     if check_documents(allowed_secret_kinds, "self-test"):
         raise SystemExit("semantic self-test failed: external secret resource kind rejected")
-    print("[semantic-checks] self-test passed (5 invalid cases; raw Secret rejected safely; valid and external cases accepted)")
+    print("[semantic-checks] self-test passed (security scope and scheduling selector cases; raw Secret rejected safely; valid and external cases accepted)")
 
 
 def main():

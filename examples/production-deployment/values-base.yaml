@@ -305,14 +305,12 @@ apps:
         labelSelector:
           matchLabels:
             app.kubernetes.io/name: api
-            app.kubernetes.io/instance: "{{ .Release.Name }}"
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
         whenUnsatisfiable: ScheduleAnyway
         labelSelector:
           matchLabels:
             app.kubernetes.io/name: api
-            app.kubernetes.io/instance: "{{ .Release.Name }}"
 
     # Pod anti-affinity for replica separation (UX-018)
     affinity:
@@ -326,10 +324,6 @@ apps:
                     operator: In
                     values:
                       - api
-                  - key: app.kubernetes.io/instance
-                    operator: In
-                    values:
-                      - "{{ .Release.Name }}"
               topologyKey: kubernetes.io/hostname
 
     # Rollout strategy configuration (UX-019)

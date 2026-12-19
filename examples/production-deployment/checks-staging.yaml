@@ -133,8 +133,8 @@ expect:
       spec.template.spec.containers.0.resources.requests.cpu: "250m"
       spec.backoffLimit: 3
       spec.activeDeadlineSeconds: 3600
-      spec.template.spec.containers.0.securityContext.runAsNonRoot: true
-      spec.template.spec.containers.0.securityContext.runAsUser: 1000
+      spec.template.spec.securityContext.runAsNonRoot: true
+      spec.template.spec.securityContext.runAsUser: 1000
 
   # NetworkPolicy default-deny for migration in staging
   - kind: NetworkPolicy

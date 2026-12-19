@@ -1,8 +1,7 @@
 {{/*
 Gateway API route helpers (plan §30-§32).
 The chart renders Routes only (never Gateways). apiVersion mapping:
-  HTTPRoute/GRPCRoute      -> gateway.networking.k8s.io/v1
-  TCPRoute/UDPRoute/TLSRoute -> gateway.networking.k8s.io/v1alpha2
+  HTTPRoute/GRPCRoute/TCPRoute/UDPRoute/TLSRoute -> gateway.networking.k8s.io/v1
 Shorthand: route-level "port" (+ optional backend service ref) builds one
 default rule; advanced mode keeps native rules with translated backends.
 
@@ -464,7 +463,11 @@ Usage: include "uchart.routeDoc" (dict "root" $ "appKey" $k "apiVersion" $av
 {{- $ctx := . -}}
 {{- $cfg := default dict $ctx.cfg -}}
 {{- include "uchart.validateRoute" (dict "root" $ctx.root "appKey" $ctx.appKey "kindName" $ctx.kindName "routeName" $ctx.routeName "cfg" $ctx.cfg) -}}
-apiVersion: {{ $ctx.apiVersion }}
+{{- $apiVersion := $ctx.apiVersion -}}
+{{- if has $ctx.kindName (list "TCPRoute" "UDPRoute" "TLSRoute") -}}
+{{- $apiVersion = "gateway.networking.k8s.io/v1" -}}
+{{- end }}
+apiVersion: {{ $apiVersion }}
 kind: {{ $ctx.kindName }}
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey "name" $ctx.routeName) }}

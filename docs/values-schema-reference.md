@@ -15,6 +15,7 @@ This is a mechanical inventory, not the authoritative usage guide. See [`values.
 | `apps.<name>.autoscaling` | object | — | — | Autoscaling: {type: HPA\|KEDA, minReplicas, maxReplicas, metrics[]}. Exactly one of HPA or KEDA. |
 | `apps.<name>.command` | array | — | — | Container entrypoint override. |
 | `apps.<name>.configs` | object | — | — | ConfigMap map: {data:{...}} or {binaryData:{...}}. |
+| `apps.<name>.containerSecurityContext` | object | — | — | App-level container security defaults, between global.containerSecurityContext and containers.<name>.securityContext; does not affect Pod securityContext. |
 | `apps.<name>.containers` | object | — | — | Explicit multi-container map (mutually exclusive with implicit image-level fields: image, command, args, ports, env, envFrom, mounts, resources, probes, lifecycle, workingDir). |
 | `apps.<name>.disruptionBudget` | object | null | — | — | PodDisruptionBudget: {minAvailable\|maxUnavailable}; null removes an inherited budget. |
 | `apps.<name>.dnsConfig` | object | — | — | Pod DNS config. |
