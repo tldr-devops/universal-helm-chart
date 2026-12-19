@@ -514,14 +514,7 @@ def raw_file(repo: str, tag: str, path: str, entry: dict[str, Any] | None = None
 def flatten_documents(value: Any, source: str) -> list[dict[str, Any]]:
     if not isinstance(value, dict):
         fail(f"non-object YAML document in {source}")
-    if value.get("kind") == "List":
-        items = value.get("items")
-        if not isinstance(items, list):
-            fail(f"malformed Kubernetes List in {source}")
-        flattened: list[dict[str, Any]] = []
-        for item in items:
-            flattened.extend(flatten_documents(item, source))
-        return flattened
+    # A List is an object, not permission to unpack and install its contents.
     return [value]
 
 
@@ -546,28 +539,13 @@ def crds_from_payload(
     payload: bytes,
     source: str,
     accepted_groups: set[str],
-    *,
-    allow_non_crd: bool = False,
-    allowed_non_crd: set[tuple[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     docs = parse_documents(payload, source)
     crds = [doc for doc in docs if doc.get("kind") == "CustomResourceDefinition"]
     non_crds = [doc for doc in docs if doc.get("kind") != "CustomResourceDefinition"]
-    ignored = [
-        f"{doc.get('kind', '<missing-kind>')}/{doc.get('metadata', {}).get('name', '<missing-name>')}"
-        for doc in non_crds
-    ]
+    ignored = [_safe_non_crd_identity(doc) for doc in non_crds]
     if not crds:
         fail(f"upstream source contained no CRDs: {source}")
-    if ignored and not allow_non_crd:
-        fail(f"expected a CRD-only upstream bundle but found non-CRD objects {', '.join(ignored)}: {source}")
-    if allowed_non_crd is not None:
-        unexpected = {
-            (doc.get("kind", ""), doc.get("metadata", {}).get("name", ""))
-            for doc in non_crds
-        } - allowed_non_crd
-        if unexpected:
-            fail(f"unexpected non-CRD objects in {source}: {sorted(unexpected)}")
 
     for crd in crds:
         spec = crd.get("spec", {})
@@ -597,6 +575,18 @@ def crds_from_payload(
     return crds, ignored
 
 
+_SAFE_IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}")
+
+
+def _safe_non_crd_identity(doc: dict[str, Any]) -> str:
+    kind = doc.get("kind")
+    metadata = doc.get("metadata")
+    name = metadata.get("name") if isinstance(metadata, dict) else None
+    safe_kind = kind if isinstance(kind, str) and _SAFE_IDENTITY.fullmatch(kind) else "<invalid-kind>"
+    safe_name = name if isinstance(name, str) and _SAFE_IDENTITY.fullmatch(name) else "<invalid-name>"
+    return f"{safe_kind}/{safe_name}"
+
+
 def log_source(
     label: str,
     repo: str,
@@ -623,8 +613,6 @@ def load_asset_crds(
     accepted_groups: set[str],
     *,
     release: dict[str, Any] | None = None,
-    allow_non_crd: bool = False,
-    allowed_non_crd: set[tuple[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     release = release or latest_release(repo)
     payload, digest = release_asset(repo, release, asset_name)
@@ -633,8 +621,6 @@ def load_asset_crds(
         payload,
         source,
         accepted_groups,
-        allow_non_crd=allow_non_crd,
-        allowed_non_crd=allowed_non_crd,
     )
     log_source(label, repo, release, source, digest, crds, ignored)
     return crds
@@ -683,7 +669,7 @@ def load_cilium_crds(release: dict[str, Any] | None = None) -> list[dict[str, An
         payload, digest = raw_file(repo, release["tag_name"], path, entry)
         source = f"https://raw.githubusercontent.com/{repo}/{release['tag_name']}/{path}"
         file_crds, ignored = crds_from_payload(payload, source, {"cilium.io"})
-        if len(file_crds) != 1 or ignored:
+        if len(file_crds) != 1:
             fail(f"expected exactly one CRD in Cilium source file: {source}")
         log_source("Cilium", repo, release, source, digest, file_crds)
         crds.extend(file_crds)
@@ -704,11 +690,6 @@ def fetch_official_crds(mature_releases: bool = False) -> list[dict[str, Any]]:
             "experimental-install.yaml",
             {"gateway.networking.k8s.io", "gateway.networking.x-k8s.io"},
             release=crd_release("kubernetes-sigs/gateway-api"),
-            allow_non_crd=True,
-            allowed_non_crd={
-                ("ValidatingAdmissionPolicy", "safe-upgrades.gateway.networking.k8s.io"),
-                ("ValidatingAdmissionPolicyBinding", "safe-upgrades.gateway.networking.k8s.io"),
-            },
         )
     )
     crds.extend(
@@ -735,7 +716,6 @@ def fetch_official_crds(mature_releases: bool = False) -> list[dict[str, Any]]:
             "controller.yaml",
             {"bitnami.com"},
             release=crd_release("bitnami/sealed-secrets"),
-            allow_non_crd=True,
         )
     )
 
@@ -1546,6 +1526,38 @@ def self_test_discovery_parity() -> None:
     print(f"[discovery-parity] positive={len(api_fixtures)} negative_excluded={excluded_count} PASS")
 
 
+def self_test_crd_bundle_filtering() -> None:
+    crd = {
+        "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+        "metadata": {"name": "widgets.example.io"},
+        "spec": {"group": "example.io", "names": {"kind": "Widget"},
+                 "versions": [{"name": "v1", "served": True, "storage": True}]},
+    }
+    admission = {"apiVersion": "admissionregistration.k8s.io/v1", "kind": "ValidatingAdmissionPolicy",
+                 "metadata": {"name": "policy.example"}}
+    binding = {"apiVersion": "admissionregistration.k8s.io/v1", "kind": "ValidatingAdmissionPolicyBinding",
+               "metadata": {"name": "binding.example"}}
+    result, skipped = crds_from_payload(yaml.safe_dump_all([crd, admission, binding]).encode(), "synthetic", {"example.io"})
+    if result != [crd] or skipped != ["ValidatingAdmissionPolicy/policy.example", "ValidatingAdmissionPolicyBinding/binding.example"]:
+        fail("non-CRD filtering regression failed to retain only CRDs and safely identify skipped objects")
+    listed = {"apiVersion": "v1", "kind": "List", "items": [crd]}
+    result, skipped = crds_from_payload(yaml.safe_dump_all([listed, crd]).encode(), "synthetic", {"example.io"})
+    if result != [crd] or skipped != ["List/<invalid-name>"]:
+        fail("CRD filtering regression expanded a List or failed to skip it")
+    for bad in (
+        b"kind: [unterminated",
+        yaml.safe_dump({**crd, "apiVersion": "apiextensions.k8s.io/v1beta1"}).encode(),
+        yaml.safe_dump({**crd, "spec": {**crd["spec"], "group": "evil.example"}}).encode(),
+        yaml.safe_dump(admission).encode(),
+    ):
+        try:
+            crds_from_payload(bad, "synthetic", {"example.io"})
+        except GateError:
+            continue
+        fail("CRD filtering regression accepted malformed, disallowed, or missing CRDs")
+    print("[crd-bundle-filtering] non-CRDs skipped, List opaque, malformed/disallowed/missing CRDs rejected PASS")
+
+
 def self_test_mature_release_selection() -> None:
     """Exercise bounded mature fallback and unchanged latest defaults offline."""
     from unittest.mock import patch
@@ -1833,6 +1845,7 @@ def main() -> int:
         action="store_true",
         help="run the offline API vs shell discovery parity check",
     )
+    parser.add_argument("--self-test-crd-bundle-filtering", action="store_true", help="run offline CRD bundle filtering regressions")
     parser.add_argument(
         "--self-test-mature-releases",
         action="store_true",
@@ -1869,6 +1882,11 @@ def main() -> int:
         if args.preflight_only or args.dind_container or args.prepare_json or args.self_test_auth or args.self_test_dry_run_diagnostic:
             parser.error("--self-test-discovery-parity cannot be combined with other modes")
         self_test_discovery_parity()
+        return 0
+    if args.self_test_crd_bundle_filtering:
+        if args.preflight_only or args.dind_container or args.prepare_json:
+            parser.error("--self-test-crd-bundle-filtering cannot be combined with execution modes")
+        self_test_crd_bundle_filtering()
         return 0
     if args.self_test_mature_releases:
         if args.preflight_only or args.dind_container or args.prepare_json or args.self_test_auth or args.self_test_dry_run_diagnostic or args.self_test_discovery_parity:
