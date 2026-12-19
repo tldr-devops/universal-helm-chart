@@ -17,14 +17,20 @@ NAMESPACE=""
 
 stage_file() {
   local source="$1" destination="$2"
-  docker exec -i "${DIND_CONTAINER_ID}" tee -- "${destination}" <"${source}" >/dev/null
+  if ! docker exec -i "${DIND_CONTAINER_ID}" tee -- "${destination}" <"${source}" >/dev/null; then
+    return 1
+  fi
 }
 
 stage_files() {
   local source destination
-  for source in "$@"; do
-    destination="${REMOTE_DIR}/$(basename -- "${source}")"
-    stage_file "${source}" "${destination}"
+  (( $# % 2 == 0 )) || return 1
+  while (( $# )); do
+    source="$1" destination="$2"
+    shift 2
+    if ! stage_file "${source}" "${REMOTE_DIR}/${destination}"; then
+      return 1
+    fi
   done
 }
 
@@ -40,7 +46,11 @@ if [[ "${RUNTIME_KIND_SMOKE_STAGE_SELF_TEST:-}" == true ]]; then
   trap 'rm -rf -- "${tmp}"' EXIT
   REMOTE_DIR="${tmp}/remote"
   DIND_CONTAINER_ID='fake-container'
-  printf '\000\377binary\n' >"${tmp}/payload"
+  printf '\000\377binary-helm\n' >"${tmp}/helm-3.19.0-linux-amd64"
+  printf 'chart-package-bytes\000\377\n' >"${tmp}/universal-app-1.0.0.tgz"
+  printf 'fixture-values\n' >"${tmp}/deployment-values.yaml"
+  printf 'replicas-one\n' >"${tmp}/deployment-replicas-one.yaml"
+  printf 'replicas-two\n' >"${tmp}/deployment-replicas-two.yaml"
   mkdir -- "${REMOTE_DIR}"
   docker() {
     [[ "$1" == exec ]] || return 90
@@ -61,11 +71,25 @@ if [[ "${RUNTIME_KIND_SMOKE_STAGE_SELF_TEST:-}" == true ]]; then
   [[ "${REMOTE_DIR_CREATED}" == false ]] || exit 92
   rmdir -- "${REMOTE_DIR}"
   create_remote_dir
-  stage_file "${tmp}/payload" "${REMOTE_DIR}/payload"
-  cmp -s "${tmp}/payload" "${REMOTE_DIR}/payload" || exit 93
+  stage_files \
+    "${tmp}/helm-3.19.0-linux-amd64" helm \
+    "${tmp}/universal-app-1.0.0.tgz" chart.tgz \
+    "${tmp}/deployment-values.yaml" values.yaml \
+    "${tmp}/deployment-replicas-one.yaml" replicas-one.yaml \
+    "${tmp}/deployment-replicas-two.yaml" replicas-two.yaml
+  for mapping in \
+    'helm:helm-3.19.0-linux-amd64' \
+    'chart.tgz:universal-app-1.0.0.tgz' \
+    'values.yaml:deployment-values.yaml' \
+    'replicas-one.yaml:deployment-replicas-one.yaml' \
+    'replicas-two.yaml:deployment-replicas-two.yaml'; do
+    destination="${mapping%%:*}"
+    source="${mapping#*:}"
+    cmp -s "${tmp}/${source}" "${REMOTE_DIR}/${destination}" || exit 93
+  done
   docker() { return 94; }
-  stage_file "${tmp}/payload" "${REMOTE_DIR}/payload" 2>/dev/null && exit 95
-  printf '[runtime-kind-smoke-stage-regression] conflict and write failure PASS\n'
+  if stage_files "${tmp}/universal-app-1.0.0.tgz" chart.tgz 2>/dev/null; then exit 95; fi
+  printf '[runtime-kind-smoke-stage-regression] conflict, mappings, integrity, and write failure PASS\n'
   exit 0
 fi
 
@@ -238,8 +262,12 @@ fi
 
 printf '[runtime-kind-smoke] stage package, fixture, overlays, and Helm in DinD\n'
 create_remote_dir
-stage_files "${HELM_BIN}" "${CHART_PACKAGE}" "${EXAMPLE_VALUES}" \
-  "${LOCAL_TMP}/replicas-one.yaml" "${LOCAL_TMP}/replicas-two.yaml"
+stage_files \
+  "${HELM_BIN}" helm \
+  "${CHART_PACKAGE}" chart.tgz \
+  "${EXAMPLE_VALUES}" values.yaml \
+  "${LOCAL_TMP}/replicas-one.yaml" replicas-one.yaml \
+  "${LOCAL_TMP}/replicas-two.yaml" replicas-two.yaml
 docker exec "${DIND_CONTAINER_ID}" chmod 0755 "${REMOTE_DIR}/helm"
 
 local_chart_sha="$(sha256sum "${CHART_PACKAGE}" | cut -d ' ' -f 1)"
