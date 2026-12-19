@@ -5,17 +5,16 @@
 # no pre-created Secret and no StorageClass are needed: this example creates
 # only one Deployment and its automatic Service.
 #
-# Only the existing public fixture image is used, configured for the port it
-# actually listens on: nginx:1.27 serves HTTP on 80 (not 8080). Probes
-# therefore use httpGet / on the named http port.
+# Use the official NGINX unprivileged image, whose default configuration
+# listens on 8080 and writes pid/temp files under writable /tmp paths.
 
 apps:
   web:
     replicas: 2
-    image: docker.io/library/nginx:1.27@sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d
+    image: docker.io/nginx/nginx-unprivileged:1.31.11@sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087
     ports:
       http:
-        containerPort: 80
+        containerPort: 8080
         servicePort: 80
     probes:
       readiness:

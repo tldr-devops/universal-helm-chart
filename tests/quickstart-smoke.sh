@@ -126,8 +126,14 @@ assert 'Deployment' in kinds, "missing Deployment"
 assert 'Service' in kinds, "missing Service"
 deploy = next(d for d in docs if d.get('kind') == 'Deployment')
 assert deploy['metadata']['name'] == 'quickstart-smoke-web', f"unexpected Deployment name: {deploy['metadata']['name']}"
+container = deploy['spec']['template']['spec']['containers'][0]
+assert container['image'] == 'docker.io/nginx/nginx-unprivileged@sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087'
+assert container['ports'][0]['containerPort'] == 8080, 'nginx-unprivileged listens on 8080'
+assert container['readinessProbe']['httpGet']['port'] == 'http'
+assert container['livenessProbe']['httpGet']['port'] == 'http'
 svc = next(d for d in docs if d.get('kind') == 'Service')
 assert svc['metadata']['name'] == 'quickstart-smoke-web', f"unexpected Service name: {svc['metadata']['name']}"
+assert svc['spec']['ports'][0]['targetPort'] == 'http'
 print(f"  OK: {sys.argv[1]} structure verified")
 PY
 }

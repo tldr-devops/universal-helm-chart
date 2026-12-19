@@ -21,7 +21,7 @@ helm lint . -f examples/deployment/values.yaml
 helm template quickstart . -f examples/deployment/values.yaml --namespace quickstart-ns > render.yaml
 ```
 
-Inspect `render.yaml` — it contains exactly one Deployment `quickstart-web` and its automatic Service `quickstart-web` (nginx:1.27 on port 80, 2 replicas, probes, resource limits).
+Inspect `render.yaml` — it contains exactly one Deployment `quickstart-web` and its automatic Service `quickstart-web` (official nginx-unprivileged 1.31.11 on container port 8080, exposed by the Service on port 80; 2 replicas, probes, resource limits).
 
 ### 2. Local package render (no registry required)
 

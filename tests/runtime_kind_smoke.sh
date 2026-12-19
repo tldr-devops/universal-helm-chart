@@ -276,8 +276,8 @@ if not isinstance(apps, dict) or len(apps) != 1:
 app_name, app = next(iter(apps.items()))
 if not isinstance(app_name, str) or not re.fullmatch(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?", app_name):
     raise SystemExit("deployment smoke fixture app key must be a DNS label")
-if not isinstance(app, dict) or app.get("image") != "docker.io/library/nginx:1.27@sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d":
-    raise SystemExit("deployment smoke fixture must use its pinned official nginx:1.27 image")
+if not isinstance(app, dict) or app.get("image") != "docker.io/nginx/nginx-unprivileged:1.31.11@sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087":
+    raise SystemExit("deployment smoke fixture must use its pinned official unprivileged nginx image")
 if app.get("type", "Deployment") != "Deployment":
     raise SystemExit("deployment smoke fixture must render a Deployment")
 
