@@ -116,6 +116,88 @@ helm_in_dind() {
     --kubeconfig "${KUBECONFIG}" "$@"
 }
 
+safe_reason() {
+  case "$1" in
+    ""|None) printf 'none' ;;
+    ContainerCreating|CrashLoopBackOff|ErrImagePull|ImagePullBackOff|CreateContainerConfigError|CreateContainerError|RunContainerError|InvalidImageName|PodInitializing|Error|Completed|OOMKilled|StartError|CreateContainerError|Preempted|Evicted|Unschedulable|SchedulingGated|OutOfcpu|OutOfmemory|Unknown) printf '%s' "$1" ;;
+    *) printf 'other' ;;
+  esac
+}
+
+diagnose_install_failure() {
+  local selector="$1" data name desired ready updated available unavailable
+  local pod phase scheduled schedule_reason containers container name2 waiting terminated restarts
+  printf '[runtime-kind-smoke] best-effort readiness diagnostics (safe fields only)\n' >&2
+  if data="$(kubectl_in_dind get deployment --namespace "${NAMESPACE}" --selector "${selector}" \
+      -o 'jsonpath={range .items[*]}{.metadata.name}{"|"}{.spec.replicas}{"|"}{.status.readyReplicas}{"|"}{.status.updatedReplicas}{"|"}{.status.availableReplicas}{"|"}{.status.unavailableReplicas}{"\n"}{end}' 2>/dev/null)"; then
+    while IFS='|' read -r name desired ready updated available unavailable; do
+      [[ -n "${name}" && "${name}" =~ ^[a-z0-9][a-z0-9.-]{0,62}$ ]] || continue
+      [[ "${desired}" =~ ^[0-9]+$ ]] || desired=unknown
+      [[ "${ready}" =~ ^[0-9]+$ ]] || ready=unknown
+      [[ "${updated}" =~ ^[0-9]+$ ]] || updated=unknown
+      [[ "${available}" =~ ^[0-9]+$ ]] || available=unknown
+      [[ "${unavailable}" =~ ^[0-9]+$ ]] || unavailable=unknown
+      printf '[runtime-kind-smoke] deployment name=%s desired=%s ready=%s updated=%s available=%s unavailable=%s\n' \
+        "$name" "${desired:-unknown}" "${ready:-unknown}" "${updated:-unknown}" "${available:-unknown}" "${unavailable:-unknown}" >&2
+    done <<<"${data}"
+  fi
+  if data="$(kubectl_in_dind get pods --namespace "${NAMESPACE}" --selector "${selector}" \
+      -o 'jsonpath={range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{.status.conditions[?(@.type=="PodScheduled")].reason}{"|"}{range .status.containerStatuses[*]}{.name}{";"}{.restartCount}{";"}{.state.waiting.reason}{";"}{.state.terminated.reason}{","}{end}{"\n"}{end}' 2>/dev/null)"; then
+    while IFS='|' read -r name phase schedule_reason containers; do
+      [[ -n "${name}" && "${name}" =~ ^[a-z0-9][a-z0-9.-]{0,62}$ ]] || continue
+      case "$phase" in Pending|Running|Succeeded|Failed|Unknown) ;; *) phase=unknown ;; esac
+      printf '[runtime-kind-smoke] pod name=%s phase=%s scheduling_reason=%s\n' "$name" "$phase" "$(safe_reason "$schedule_reason")" >&2
+      local item
+      IFS=',' read -ra items <<<"${containers}"
+      for item in "${items[@]}"; do
+        IFS=';' read -r container restarts waiting terminated <<<"${item}"
+        [[ "${container}" =~ ^[a-z0-9][a-z0-9.-]{0,62}$ ]] || continue
+        [[ "${restarts}" =~ ^[0-9]+$ ]] || restarts=unknown
+        printf '[runtime-kind-smoke] container name=%s restarts=%s waiting=%s terminated=%s\n' \
+          "$container" "$restarts" "$(safe_reason "$waiting")" "$(safe_reason "$terminated")" >&2
+      done
+    done <<<"${data}"
+  fi
+}
+
+install_with_diagnostics() {
+  local selector="$1"
+  shift
+  local status=0
+  if helm_in_dind "$@" >/dev/null 2>&1; then return 0; else status=$?; fi
+  diagnose_install_failure "${selector}"
+  return "$status"
+}
+
+if [[ "${RUNTIME_KIND_SMOKE_DIAGNOSTICS_SELF_TEST:-}" == true ]]; then
+  NAMESPACE='runtime-kind-smoke-test'
+  DIND_CONTAINER_ID='mock'
+  RELEASE_NAME='runtime-kind-smoke-test'
+  APP_KEY='deployment'
+  helm_in_dind() { printf 'install-secret-sentinel\n' >&2; return 37; }
+  kubectl_in_dind() {
+    [[ "$*" == *'--namespace runtime-kind-smoke-test'* ]] || return 90
+    case "$*" in
+      *'get deployment '*) printf 'runtime-kind-smoke-test-deployment|1|0|0|0|1\n' ;;
+      *'get pods '*) printf 'runtime-kind-smoke-test-deployment-abc|Pending|Unschedulable|nginx;2;ImagePullBackOff;\n' ;;
+      *) return 91 ;;
+    esac
+  }
+  tmp="$(mktemp)"
+  trap 'rm -f -- "${tmp}"' EXIT
+  # Capture the diagnostic stream to assert allowlisting and redaction.
+  status=0
+  { install_with_diagnostics 'app.kubernetes.io/instance=runtime-kind-smoke-test,app.kubernetes.io/name=deployment' install mock; } 2>"${tmp}" || status=$?
+  [[ "$status" == 37 ]] || exit 92
+  grep -q 'best-effort readiness diagnostics' "${tmp}" || exit 93
+  grep -q 'deployment name=.*ready=0' "${tmp}" || exit 94
+  grep -q 'pod name=.*phase=Pending scheduling_reason=Unschedulable' "${tmp}" || exit 95
+  grep -q 'container name=nginx restarts=2 waiting=ImagePullBackOff' "${tmp}" || exit 96
+  if grep -Eq 'secret-sentinel|install-secret|message|manifest|raw-json' "${tmp}"; then exit 97; fi
+  printf '[runtime-kind-smoke-diagnostics-regression] ordering, allowlisting, redaction, exit preservation PASS\n'
+  exit 0
+fi
+
 cleanup() {
   local status="$?"
   local cleanup_failed=0
@@ -290,11 +372,17 @@ if kubectl_in_dind get namespace "${NAMESPACE}" >/dev/null 2>&1; then
 fi
 kubectl_in_dind create namespace "${NAMESPACE}"
 NAMESPACE_CREATED=true
-helm_in_dind install "${RELEASE_NAME}" "${REMOTE_DIR}/chart.tgz" \
+if install_with_diagnostics "app.kubernetes.io/instance=${RELEASE_NAME},app.kubernetes.io/name=${APP_KEY}" \
+  install "${RELEASE_NAME}" "${REMOTE_DIR}/chart.tgz" \
   --namespace "${NAMESPACE}" \
   --values "${REMOTE_DIR}/values.yaml" \
   --values "${REMOTE_DIR}/replicas-one.yaml" \
-  --wait --timeout 5m
+  --wait --timeout 5m; then
+  :
+else
+  install_status=$?
+  exit "${install_status}"
+fi
 
 deployments="$(kubectl_in_dind get deployments --namespace "${NAMESPACE}" \
   --selector "app.kubernetes.io/instance=${RELEASE_NAME},app.kubernetes.io/name=${APP_KEY}" \
