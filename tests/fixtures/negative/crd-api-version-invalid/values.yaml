@@ -1,0 +1,4 @@
+global:
+  crdApiVersions:
+    unused.example.io:
+      UnusedKind: " "

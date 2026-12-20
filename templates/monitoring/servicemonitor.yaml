@@ -9,7 +9,7 @@ Usage: include "uchart.serviceMonitorDocInner" (dict "root" $ "name" $fullName
 {{- define "uchart.serviceMonitorDocInner" -}}
 {{- $ctx := . -}}
 {{- $c := default dict $ctx.cfg -}}
-apiVersion: monitoring.coreos.com/v1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "monitoring.coreos.com" "kind" "ServiceMonitor" "default" "v1") }}
 kind: ServiceMonitor
 metadata:
   name: {{ $ctx.name }}
@@ -43,7 +43,7 @@ spec:
 {{- /* shorthand: monitoring.metrics.port -> ServiceMonitor on the app services */ -}}
 {{- if hasKey $mon "metrics" }}
 ---
-apiVersion: monitoring.coreos.com/v1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "monitoring.coreos.com" "kind" "ServiceMonitor" "default" "v1") }}
 kind: ServiceMonitor
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" "metrics") }}

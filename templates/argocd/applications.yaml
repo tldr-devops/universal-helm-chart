@@ -3,7 +3,7 @@ naming, labels and annotations. argoproj.io/v1alpha1. */}}
 
 {{- range $rn, $rcfg := .Values.argocd.applications }}
 ---
-apiVersion: argoproj.io/v1alpha1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "argoproj.io" "kind" "Application" "default" "v1alpha1") }}
 kind: Application
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
@@ -17,7 +17,7 @@ spec:
 {{/* --- ApplicationSets: native generator specs passed through --- */}}
 {{- range $rn, $rcfg := .Values.argocd.applicationSets }}
 ---
-apiVersion: argoproj.io/v1alpha1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "argoproj.io" "kind" "ApplicationSet" "default" "v1alpha1") }}
 kind: ApplicationSet
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}

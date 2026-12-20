@@ -3,7 +3,7 @@ ClusterIssuers require global.allowClusterScopedResources: true. */}}
 
 {{- range $rn, $rcfg := .Values.issuers }}
 ---
-apiVersion: cert-manager.io/v1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "cert-manager.io" "kind" "Issuer" "default" "v1") }}
 kind: Issuer
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}
@@ -17,7 +17,7 @@ spec:
 {{- range $rn, $rcfg := .Values.clusterIssuers }}
 {{- include "uchart.requireClusterScope" (dict "root" $ "what" (printf "clusterIssuers.%s" $rn)) }}
 ---
-apiVersion: cert-manager.io/v1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "cert-manager.io" "kind" "ClusterIssuer" "default" "v1") }}
 kind: ClusterIssuer
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}

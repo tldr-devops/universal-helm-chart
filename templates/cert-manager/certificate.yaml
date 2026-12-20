@@ -9,7 +9,7 @@ Usage: include "uchart.certificateDocInner" (dict "root" $ "name" $fullName
 {{- define "uchart.certificateDocInner" -}}
 {{- $ctx := . -}}
 {{- $c := default dict $ctx.cfg -}}
-apiVersion: cert-manager.io/v1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ctx.root "group" "cert-manager.io" "kind" "Certificate" "default" "v1") }}
 kind: Certificate
 metadata:
   name: {{ $ctx.name }}

@@ -10,7 +10,7 @@ or their CRDs.
 Prerequisites: Argo CD and its Application CRD must already be installed, with
 repository access configured. Store an `Application` manifest like this in the
 Git repository Argo CD watches (for example, `application.yaml`). The chart's
-`Chart.yaml` currently declares version `1.0.0`; use this exact
+`Chart.yaml` currently declares version `1.1.0`; use this exact
 `targetRevision` only if that version has actually been published. The version
 declaration alone does not prove registry availability.
 
@@ -25,7 +25,7 @@ spec:
   source:
     repoURL: ghcr.io/tldr-devops/charts
     chart: universal-app
-    targetRevision: 1.0.0
+    targetRevision: 1.1.0
     helm:
       values: |
         apps:
@@ -84,7 +84,7 @@ spec:
       source:
         repoURL: ghcr.io/tldr-devops/charts
         chart: universal-app
-        targetRevision: 1.0.0
+        targetRevision: 1.1.0
         helm:
           valuesObject:
             apps:
@@ -100,7 +100,7 @@ spec:
 Flux's source-controller and helm-controller plus their CRDs must already be
 installed. Apply these Flux resources through the Flux-managed Git source (or
 another deliberate bootstrap mechanism); they are not rendered by the chart.
-The OCI source and release are pinned to `1.0.0`:
+The OCI source and release are pinned to `1.1.0`:
 
 ```yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -112,7 +112,7 @@ spec:
   interval: 10m
   url: oci://ghcr.io/tldr-devops/charts/universal-app
   ref:
-    semver: '1.0.0'
+    semver: '1.1.0'
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -124,7 +124,7 @@ spec:
   chart:
     spec:
       chart: universal-app
-      version: '1.0.0'
+      version: '1.1.0'
       sourceRef:
         kind: OCIRepository
         name: universal-app

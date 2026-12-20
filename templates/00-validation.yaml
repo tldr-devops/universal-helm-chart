@@ -1,6 +1,20 @@
 {{/* Validation entrypoint: runs for every app before any rendering so that
 invalid types/keys/refs and name conflicts fail loudly and deterministically. */}}
 {{- include "uchart.checkNameCollisions" . -}}
+{{- $registry := get (.Values.global | default dict) "crdApiVersions" -}}
+{{- if and (hasKey (.Values.global | default dict) "crdApiVersions") (not (kindIs "map" $registry)) -}}
+{{- include "uchart.fail" (dict "msg" "global.crdApiVersions must be a map of API groups to kind/version maps") -}}
+{{- end -}}
+{{- range $group, $kinds := ($registry | default dict) -}}
+{{- if or (not (kindIs "string" $group)) (eq (trim (toString $group)) "") -}}{{- include "uchart.fail" (dict "msg" "global.crdApiVersions group names must be non-empty strings") -}}{{- end -}}
+{{- if not (kindIs "map" $kinds) -}}{{- include "uchart.fail" (dict "msg" (printf "global.crdApiVersions.%s must be a map of kind names to non-empty version strings" $group)) -}}{{- end -}}
+{{- $knownKinds := dict "gateway.networking.k8s.io" (list "HTTPRoute" "GRPCRoute" "TCPRoute" "UDPRoute" "TLSRoute") "external-secrets.io" (list "ExternalSecret" "SecretStore" "ClusterSecretStore") "bitnami.com" (list "SealedSecret") "cert-manager.io" (list "Certificate" "Issuer" "ClusterIssuer") "cilium.io" (list "CiliumNetworkPolicy" "CiliumClusterwideNetworkPolicy") "keda.sh" (list "ScaledObject") "monitoring.coreos.com" (list "ServiceMonitor" "PodMonitor" "PrometheusRule") "argoproj.io" (list "Application" "ApplicationSet") -}}
+{{- if not (hasKey $knownKinds $group) -}}{{- include "uchart.fail" (dict "msg" (printf "global.crdApiVersions contains unknown API group %q" $group)) -}}{{- end -}}
+{{- range $kind, $version := ($kinds | default dict) -}}
+{{- if or (not (kindIs "string" $kind)) (eq (trim (toString $kind)) "") -}}{{- include "uchart.fail" (dict "msg" (printf "global.crdApiVersions.%s kind names must be non-empty strings" $group)) -}}{{- end -}}
+{{- if not (has $kind (get $knownKinds $group)) -}}{{- include "uchart.fail" (dict "msg" (printf "global.crdApiVersions.%s contains unknown kind %q" $group $kind)) -}}{{- end -}}
+{{- if or (not (kindIs "string" $version)) (eq (trim (toString $version)) "") -}}{{- include "uchart.fail" (dict "msg" (printf "global.crdApiVersions.%s.%s must be a non-empty version string" $group $kind)) -}}{{- end -}}
+{{- end -}}{{- end -}}
 {{- range $k, $cfg := .Values.apps -}}
 {{- $kind := default "Deployment" (get ($cfg | default dict) "type") -}}
 {{- include "uchart.validateApp" (dict "root" $ "appKey" $k "cfg" $cfg "kind" $kind) -}}

@@ -19,7 +19,7 @@ OUT_DIR="${TESTS_DIR}/.out/quickstart"
 EXAMPLE_VALUES="${CHART_DIR}/examples/deployment/values.yaml"
 RELEASE_NAME="quickstart-smoke"
 NAMESPACE="quickstart-ns"
-PINNED_VERSION="1.0.0"  # must match Chart.yaml version
+PINNED_VERSION="1.1.0"  # must match Chart.yaml version
 
 mkdir -p "${OUT_DIR}"
 

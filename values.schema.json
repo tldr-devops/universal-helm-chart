@@ -35,6 +35,14 @@
         "runtimeClassName": {"type": "string", "description": "Pod runtime class name."},
         "terminationGracePeriodSeconds": {"type": ["integer", "number"], "description": "Pod termination grace period in seconds."},
         "allowClusterScopedResources": {"type": "boolean", "description": "Gate for ClusterRole/Binding, ClusterSecretStore, ClusterIssuer, CiliumClusterwideNetworkPolicy."},
+        "crdApiVersions": {
+          "type": "object",
+          "description": "Custom-resource API versions keyed by API group, then Kubernetes kind.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {"type": "string", "minLength": 1}
+          }
+        },
         "externalSecrets": {
           "type": "object",
           "description": "External Secrets Operator configuration shared by ExternalSecret, SecretStore, and ClusterSecretStore.",

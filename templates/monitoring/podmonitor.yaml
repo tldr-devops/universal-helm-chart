@@ -5,7 +5,7 @@ labels) and root shared. */}}
 {{- range $k, $cfg := $apps }}
 {{- range $pn, $pcfg := (get (get ($cfg | default dict) "monitoring" | default dict) "podMonitors" | default dict) }}
 ---
-apiVersion: monitoring.coreos.com/v1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "monitoring.coreos.com" "kind" "PodMonitor" "default" "v1") }}
 kind: PodMonitor
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" $pn) }}
@@ -28,7 +28,7 @@ spec:
 
 {{- range $rn, $rcfg := (.Values.monitoring | default dict).podMonitors }}
 ---
-apiVersion: monitoring.coreos.com/v1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "monitoring.coreos.com" "kind" "PodMonitor" "default" "v1") }}
 kind: PodMonitor
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ "name" $rn) }}

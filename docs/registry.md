@@ -8,15 +8,15 @@ oci://ghcr.io/tldr-devops/charts/universal-app
 
 Confirm that the package is visible to you before installing; this document
 does not verify current GHCR package visibility. To check read access, run
-`helm show chart <OCI ref> --version 1.0.0` or `helm pull <OCI ref> --version 1.0.0`.
+`helm show chart <OCI ref> --version 1.1.0` or `helm pull <OCI ref> --version 1.1.0`.
 
 Use an exact chart version; the current chart version in this repository is
-`1.0.0`:
+`1.1.0`. Use these commands after that version has been published:
 
 ```console
-helm show chart oci://ghcr.io/tldr-devops/charts/universal-app --version 1.0.0
+helm show chart oci://ghcr.io/tldr-devops/charts/universal-app --version 1.1.0
 helm install my-release oci://ghcr.io/tldr-devops/charts/universal-app \
-  --version 1.0.0 -f my-values.yaml --namespace apps --create-namespace
+  --version 1.1.0 -f my-values.yaml --namespace apps --create-namespace
 ```
 
 Replace `my-values.yaml` with your own values file. The chart archive does not

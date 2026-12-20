@@ -27,13 +27,15 @@ Inspect `render.yaml` — it contains exactly one Deployment `quickstart-web` an
 
 ```console
 # From the repository root; the version must match Chart.yaml
-helm package . --version 1.0.0
-helm template quickstart ./universal-app-1.0.0.tgz -f examples/deployment/values.yaml --namespace quickstart-ns > render-package.yaml
+helm package . --version 1.1.0
+helm template quickstart ./universal-app-1.1.0.tgz -f examples/deployment/values.yaml --namespace quickstart-ns > render-package.yaml
 ```
 
 The checkout and locally packaged chart render the same chart package content with these example values; the smoke test compares their rendered resources. This does not claim that a local `.tgz` is byte-for-byte identical to the OCI artifact published by the release workflow.
 
-For an extracted standalone package or an OCI chart, `examples/` is not included. Supply your own values file instead of using the repository example path, for example `helm template quickstart ./universal-app-1.0.0.tgz -f ./my-values.yaml` or `helm template quickstart oci://ghcr.io/tldr-devops/charts/universal-app --version <version> -f ./my-values.yaml`.
+For an extracted standalone package or an OCI chart, `examples/` is not included. Supply your own values file instead of using the repository example path, for example `helm template quickstart ./universal-app-1.1.0.tgz -f ./my-values.yaml` or `helm template quickstart oci://ghcr.io/tldr-devops/charts/universal-app --version <version> -f ./my-values.yaml`.
+
+Chart 1.1.0 adds per-kind CRD API version overrides without changing the built-in versions. If your cluster runs Gateway API v1.0.0, use the [compatibility overlay](docs/values.md#crd-api-versions) to select `v1alpha2` for TCPRoute, UDPRoute, and TLSRoute while keeping HTTPRoute at `v1`.
 
 ### 3. Install (optional, requires a cluster)
 
@@ -42,7 +44,7 @@ For an extracted standalone package or an OCI chart, `examples/` is not included
 helm install quickstart . -f examples/deployment/values.yaml --namespace quickstart-ns --create-namespace
 
 # Or from the locally packaged chart, still from the repository root
-helm install quickstart ./universal-app-1.0.0.tgz -f examples/deployment/values.yaml --namespace quickstart-ns --create-namespace
+helm install quickstart ./universal-app-1.1.0.tgz -f examples/deployment/values.yaml --namespace quickstart-ns --create-namespace
 ```
 
 For an extracted standalone package or OCI chart, install with a separately supplied values file; repository `examples/` values are unavailable outside the checkout.
@@ -65,7 +67,7 @@ kubectl get pods,deployments,services -n quickstart-ns
 The script performs local checkout/package `helm lint` and `helm template`, archive policy checks, structural assertions, and render parity. It does not run `helm install` or contact a cluster. **Kind runtime install is a separate check and has not been locally verified.**
 
 The script:
-- Renders `examples/deployment/values.yaml` from the local checkout and from the locally packaged chart (`helm package --version 1.0.0`)
+- Renders `examples/deployment/values.yaml` from the local checkout and from the locally packaged chart (`helm package --version 1.1.0`)
 - Verifies each render produces exactly one Deployment and one Service with correct deterministic names
 - Confirms the two render products are structurally identical (ignoring Helm metadata timestamps)
 

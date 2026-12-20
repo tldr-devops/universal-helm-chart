@@ -5,7 +5,7 @@
 {{- $as := get ($cfg | default dict) "autoscaling" | default dict }}
 {{- if and (hasKey ($cfg | default dict) "autoscaling") (eq (get $as "type") "KEDA") }}
 ---
-apiVersion: keda.sh/v1alpha1
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ "group" "keda.sh" "kind" "ScaledObject" "default" "v1alpha1") }}
 kind: ScaledObject
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ "app" $k "name" "keda") }}

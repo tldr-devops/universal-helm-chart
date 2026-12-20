@@ -62,7 +62,7 @@ Argo source revision, and tool/controller versions are separate contracts.
 
 | Artifact | Pin to | Avoid | Verify |
 | --- | --- | --- | --- |
-| Chart | Exact chart version (`Chart.yaml` currently `1.0.0`) or an immutable OCI digest; for a Git/path source, an immutable commit/tag | `latest`, branch names, floating tags | Registry artifact exists and matches; `helm show chart`/registry query; release tag and `Chart.yaml` |
+| Chart | Exact chart version (`Chart.yaml` currently `1.1.0`) or an immutable OCI digest; for a Git/path source, an immutable commit/tag | `latest`, branch names, floating tags | Registry artifact exists and matches; `helm show chart`/registry query; release tag and `Chart.yaml` |
 | Application image | Immutable tag or digest via the app `image` form (`string` or `{repository,tag,digest,pullPolicy}`; see `values.md`) | `latest`, `main`, moving tags | Registry/digest, provenance/scanning, rendered manifest |
 | Argo source | Exact `targetRevision`: chart version for OCI/Helm, commit or immutable tag for Git | `main`, `master`, other moving branches | `git show`/`argocd app get`/registry; confirm the revision exists |
 | Argo CD/Helm/Kubernetes | Versions you have tested; chart declares `kubeVersion: ">=1.25.0-0"` | Untested major/minor jumps | Release notes, upgrade matrix, offline/API checks appropriate to your environment |
@@ -96,7 +96,7 @@ spec:
   source:
     repoURL: ghcr.io/tldr-devops/charts
     chart: universal-app
-    targetRevision: 1.0.0   # exact chart version, not a branch
+    targetRevision: 1.1.0   # exact chart version, not a branch
     helm:
       valuesObject:
         apps:
@@ -144,7 +144,7 @@ spec:
       source:
         repoURL: ghcr.io/tldr-devops/charts
         chart: universal-app
-        targetRevision: 1.0.0
+        targetRevision: 1.1.0
         helm:
           valuesObject:
             apps:
@@ -174,7 +174,7 @@ spec:
   interval: 10m
   url: oci://ghcr.io/tldr-devops/charts/universal-app
   ref:
-    semver: '1.0.0'
+    semver: '1.1.0'
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -186,7 +186,7 @@ spec:
   chart:
     spec:
       chart: universal-app
-      version: '1.0.0'
+      version: '1.1.0'
       sourceRef:
         kind: OCIRepository
         name: universal-app
@@ -206,7 +206,7 @@ not evidence of CRD-schema acceptance or controller behavior.
 
 Notes:
 
-- `targetRevision: 1.0.0` is the chart version, not a Git tag and not an image
+- `targetRevision: 1.1.0` is the chart version, not a Git tag and not an image
   tag. For a Git/path source, use `repoURL`, `path`, and a commit/immutable tag
   in `targetRevision` instead.
 - For a private registry, configure Argo CD's repository credential/secret

@@ -62,9 +62,40 @@ global:
   #     ClusterSecretStore, ClusterIssuer, CiliumClusterwideNetworkPolicy, ...).
   allowClusterScopedResources: false
 
+  # -- Overrides apiVersions for chart-generated custom resources by group/kind.
+  crdApiVersions:
+    gateway.networking.k8s.io:
+      HTTPRoute: v1
+      GRPCRoute: v1
+      TCPRoute: v1
+      UDPRoute: v1
+      TLSRoute: v1
+    external-secrets.io:
+      ExternalSecret: v1
+      SecretStore: v1
+      ClusterSecretStore: v1
+    bitnami.com:
+      SealedSecret: v1alpha1
+    cert-manager.io:
+      Certificate: v1
+      Issuer: v1
+      ClusterIssuer: v1
+    cilium.io:
+      CiliumNetworkPolicy: v2
+      CiliumClusterwideNetworkPolicy: v2
+    keda.sh:
+      ScaledObject: v1alpha1
+    monitoring.coreos.com:
+      ServiceMonitor: v1
+      PodMonitor: v1
+      PrometheusRule: v1
+    argoproj.io:
+      Application: v1alpha1
+      ApplicationSet: v1alpha1
+
   # -- ESO API version shared by ExternalSecret, SecretStore, and ClusterSecretStore.
   externalSecrets:
-    apiVersion: external-secrets.io/v1
+    apiVersion: ""
 
 # ---------------------------------------------------------------------------
 # Applications: one key = one workload / Pod template (not one container).

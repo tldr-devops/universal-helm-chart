@@ -192,7 +192,23 @@ A consequence worth remembering on upgrade: dropping a key from a named map (e.g
 | `priorityClassName`, `runtimeClassName` | string | `""` | |
 | `terminationGracePeriodSeconds` | number | 30 | |
 | `allowClusterScopedResources` | bool | false | Gate for ClusterRole/Binding, ClusterSecretStore, ClusterIssuer, CiliumClusterwideNetworkPolicy |
-| `externalSecrets.apiVersion` | string | `external-secrets.io/v1` | API version shared by ExternalSecret, SecretStore, and ClusterSecretStore; override only when targeting older ESO CRDs |
+| `crdApiVersions[group][kind]` | map of strings | built-in defaults | Override API version for chart-generated CRDs. Built-ins: Gateway API routes; ESO ExternalSecret/SecretStore/ClusterSecretStore; Bitnami SealedSecret; cert-manager Certificate/Issuer/ClusterIssuer; Cilium policies; KEDA ScaledObject; Prometheus ServiceMonitor/PodMonitor/PrometheusRule; Argo CD Application/ApplicationSet. Values are `version` only (for example `v1`), not `group/version`. The entire map is validated even when no corresponding resource is rendered. |
+| `externalSecrets.apiVersion` | string | unset (registry-backed) | Legacy override shared by all three ESO kinds. When non-empty, it takes precedence over `crdApiVersions.external-secrets.io` for all ESO kinds. |
+
+### CRD API versions
+
+Helm's normal values merge applies to the registry: maps merge by key, while lists replace. For chart 1.1.0 on a Gateway API **v1.0.0** installation, pass this overlay after your base values file to select the older experimental route APIs (keep `HTTPRoute` at `v1`). The overlay selects versions; it does not install CRDs or a controller.
+
+```yaml
+global:
+  crdApiVersions:
+    gateway.networking.k8s.io:
+      TCPRoute: v1alpha2
+      UDPRoute: v1alpha2
+      TLSRoute: v1alpha2
+```
+
+Use only versions actually served by your installed CRDs. `--reuse-values` preserves old release values, including prior overrides; inspect `helm get values` and explicitly remove or update stale `global.externalSecrets.apiVersion` / registry entries when changing versions, since the legacy ESO value wins while non-empty.
 
 ## apps.<name> — workload
 
@@ -217,9 +233,9 @@ Related sub-maps: `containers`, `initContainers`, `volumes`, `services`, `config
 
 ## Gateway API `routes` (opt-in)
 
-Adding any key under `routes.{http,grpc,tcp,udp,tls}` renders exactly those Route kinds at `gateway.networking.k8s.io/v1` — see [`resources.md`](resources.md) §2 for the full inventory. There is no enable flag and, critically, **the chart never creates a `Gateway`, `GatewayClass`, or the Gateway API CRDs**. Opting in means your platform already provides:
+Adding any key under `routes.{http,grpc,tcp,udp,tls}` renders exactly those Route kinds at the registry-selected version (default `gateway.networking.k8s.io/v1`) — see [`resources.md`](resources.md) §2 for the full inventory. There is no enable flag and, critically, **the chart never creates a `Gateway`, `GatewayClass`, or the Gateway API CRDs**. Opting in means your platform already provides:
 
-1. CRDs serving `gateway.networking.k8s.io/v1` for every kind you use. TCPRoute, UDPRoute, and TLSRoute CRDs must still be included in the appropriate experimental bundle for the chosen Gateway API release; served GVK version and CRD installation channel are distinct. Clusters whose CRDs serve only `v1alpha2` are incompatible, so upgrade the external CRDs and controller before enabling those kinds. Controller implementation support is external;
+1. CRDs serving the version selected in `global.crdApiVersions` for every kind you use (default `gateway.networking.k8s.io/v1`). TCPRoute, UDPRoute, and TLSRoute CRDs must still be included in the appropriate experimental bundle for the chosen Gateway API release; served GVK version and CRD installation channel are distinct. Controller implementation support is external;
 2. a `GatewayClass` and a `Gateway` object, with listeners whose names match the `parentRefs[].sectionName` values you reference.
 
 Set `parentRefs` explicitly on every route: it is **required and non-empty**, each entry needs a literal `name` (plus `namespace`/`sectionName`/`kind`/`group`/`port` as your Gateway layout requires), and omitting it — including for same-namespace default attachment — fails rendering. Rendering still cannot prove the named Gateway exists in the cluster (Helm has no cluster to ask): confirm in the cluster (`kubectl describe httproute …`, status `Accepted` conditions) that the parent Gateway and listeners exist and the route was programmed; a route pointing at a missing Gateway renders but is never accepted. Cross-namespace parents/backends are whatever your controller's policy allows — check its status/reason output rather than assuming.

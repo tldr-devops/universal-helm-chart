@@ -467,7 +467,7 @@ Usage: include "uchart.routeDoc" (dict "root" $ "appKey" $k "apiVersion" $av
 {{- if has $ctx.kindName (list "TCPRoute" "UDPRoute" "TLSRoute") -}}
 {{- $apiVersion = "gateway.networking.k8s.io/v1" -}}
 {{- end }}
-apiVersion: {{ $apiVersion }}
+apiVersion: {{ include "uchart.crdApiVersion" (dict "root" $ctx.root "group" "gateway.networking.k8s.io" "kind" $ctx.kindName "default" (trimPrefix "gateway.networking.k8s.io/" $apiVersion)) }}
 kind: {{ $ctx.kindName }}
 metadata:
   name: {{ include "uchart.resourceName" (dict "root" $ctx.root "app" $ctx.appKey "name" $ctx.routeName) }}

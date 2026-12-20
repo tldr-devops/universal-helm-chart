@@ -113,3 +113,11 @@ annotations:
 {{- define "uchart.fail" -}}
 {{- fail (printf "universal-app: %s" .msg) -}}
 {{- end -}}
+
+{{/* Resolve a custom-resource API version from the shared registry. */}}
+{{- define "uchart.crdApiVersion" -}}
+{{- $g := default dict (get (default dict .root.Values) "global") -}}
+{{- $registry := default dict (get $g "crdApiVersions") -}}
+{{- $groupVersions := default dict (get $registry .group) -}}
+{{- printf "%s/%s" .group (default .default (get $groupVersions .kind)) -}}
+{{- end -}}

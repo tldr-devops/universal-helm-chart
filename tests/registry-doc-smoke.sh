@@ -18,7 +18,7 @@ login_help="$(helm registry login --help 2>&1)" || fail "helm registry login --h
 
 required_text=(
   'oci://ghcr.io/tldr-devops/charts/universal-app'
-  'helm show chart oci://ghcr.io/tldr-devops/charts/universal-app --version 1.0.0'
+  'helm show chart oci://ghcr.io/tldr-devops/charts/universal-app --version 1.1.0'
   'read -rsp'
   'printf '\''%s'\'' "$GHCR_TOKEN" | helm registry login ghcr.io'
   '--username YOUR_GITHUB_USERNAME --password-stdin'

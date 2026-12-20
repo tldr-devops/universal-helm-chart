@@ -26,6 +26,8 @@ DISCOVER="${TESTS_DIR}/_discover_fixtures.py"
 
 echo "==> semantic checks self-test"
 python3 "${TESTS_DIR}/semantic_checks.py" --self-test
+echo "==> custom-resource API version regression"
+python3 "${TESTS_DIR}/crd_api_versions.py"
 
 mkdir -p "${OUT_DIR}"
 
