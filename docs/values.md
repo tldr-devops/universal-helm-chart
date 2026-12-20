@@ -143,16 +143,25 @@ apps:
 **Usage:**
 ```bash
 # Development
-helm template demo . -f values-base.yaml -f values-dev.yaml
+helm template demo . -f examples/same-app-overlays/values-base.yaml -f examples/same-app-overlays/values-dev.yaml
 
 # Staging
-helm template demo . -f values-base.yaml -f values-staging.yaml
+helm template demo . -f examples/same-app-overlays/values-base.yaml -f examples/same-app-overlays/values-staging.yaml
 
 # Production
-helm template demo . -f values-base.yaml -f values-prod.yaml
+helm template demo . -f examples/same-app-overlays/values-base.yaml -f examples/same-app-overlays/values-prod.yaml
 ```
 
 See [`examples/same-app-overlays/`](../examples/same-app-overlays/) for a complete working example with assertions.
+
+Keep a stable app key across overlays; supply complete list values deliberately. Overlays configure values but do not create isolated environments or establish target-cluster compatibility. See [production readiness and deployment practices](production.md) for a readiness checklist.
+
+### Dependency boundaries
+
+- **Chart packaging:** this chart declares no Helm chart dependencies; normal use does not require `helm dependency update`.
+- **Rendered APIs:** Kubernetes must serve the API versions and fields your selected values render. The chart's `kubeVersion` is a chart constraint, not a check of target-cluster API availability.
+- **Optional platform resources:** Gateway API, External Secrets, cert-manager, KEDA, monitoring, Cilium, and Argo CD objects require their corresponding CRDs and, where reconciliation is needed, controllers installed separately. Cluster-scoped resources additionally need `global.allowClusterScopedResources: true` and appropriate cluster permissions. See [resource inventory and validation boundaries](resources.md).
+- **Workload/runtime needs:** images, referenced Secrets, storage classes, metrics providers, routes, and policy enforcement depend on the target environment. A successful render does not check these prerequisites or application readiness.
 
 ### Layer 2 — the chart inherits `global` → app → container/resource
 

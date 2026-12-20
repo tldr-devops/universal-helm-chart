@@ -569,11 +569,11 @@ out or modified in the repo. No commit or push was made.
 - **Dependency Wave**: 4
 - **Description**: Documented limitations, known issues, and workarounds
 - **Acceptance**:
-  - [ ] Separate `docs/limitations.md` is intentionally not required; keep limitation guidance with task-related docs.
+  - [ ] A separate limitations page is intentionally not required; keep limitation guidance in `docs/resources.md` and relevant task guides.
   - [x] Unsupported Compose features listed (`docs/compose.md` §3; Compose docs link scan)
   - [x] CRD/API prerequisite and served API versions documented (`docs/troubleshooting.md` §4)
-  - [x] Limitations and upgrade guidance document boundaries and upgrade paths (`docs/limitations.md`, `docs/upgrades.md`; docs checks); no benchmark was run.
-  - [x] Limits and upgrade guidance documented (`docs/limitations.md`, `docs/upgrades.md`; `python3 tests/docs-check.py`; no performance claim).
+  - [x] Limitations and upgrade guidance document boundaries and upgrade paths (`docs/resources.md`, `docs/upgrades.md`; docs checks); no benchmark was run.
+  - [x] Limits and upgrade guidance documented (`docs/resources.md`, `docs/upgrades.md`; `python3 tests/docs-check.py`; no performance claim).
 - **Executor / independent reviewer**: `technical-writer-middle` (limitations and upgrade guidance); QA reviewer: `qa-engineer-middle`.
 
 ---

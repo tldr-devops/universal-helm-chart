@@ -60,4 +60,4 @@ Before rollback, identify the failure and assess data/schema compatibility. Pref
 
 For every breaking chart release, consult its release notes and migrate values and rendered resources explicitly. In particular, account for removed values, renamed resources, changed selectors/names, altered API versions, changed defaults, list replacement, and any change to how existing PVCs or secrets are referenced. Render old and migrated values against both chart versions when feasible; compare the manifests and test the migration in staging before production. A prior chart version is not a substitute for a migration plan or data backup.
 
-Related: [limitations and guarantees](limitations.md), [resource inventory and validation coverage](resources.md), [storage lifecycle](storage.md), and [GitOps upgrade behavior](gitops.md).
+Related: [resource inventory and validation boundaries](resources.md), [storage lifecycle](storage.md), and [GitOps upgrade behavior](gitops.md).
